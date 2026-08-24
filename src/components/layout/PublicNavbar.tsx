@@ -189,7 +189,7 @@ export function PublicNavbar({
   const initial = user ? (user.first_name?.[0] ?? user.email[0]).toUpperCase() : '';
 
   /* Logo always goes to the landing page regardless of auth state */
-  const logoHref = '/stations' as const;
+  const logoHref = '/' as const;
 
   /* Nav links shown to logged-in users (desktop). */
   const authNavLinks = isClient
