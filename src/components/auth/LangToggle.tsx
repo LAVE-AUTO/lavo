@@ -20,11 +20,17 @@ export function LangToggle() {
     router.replace(pathname, { locale: next });
     // Persist the locale choice in the database for notification dispatch.
     // Fire-and-forget: the cookie remains the source of truth for UI routing.
-    fetch('/api/v1/me/locale', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ locale: next }),
-    }).catch(() => {});
+    const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
+    if (token) {
+      fetch('/api/v1/me/locale', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({ locale: next }),
+      }).catch(() => {});
+    }
   };
 
   const base = 'px-2.5 py-1 text-[11px] font-bold tracking-wider transition-colors duration-150';
