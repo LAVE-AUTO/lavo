@@ -21,12 +21,13 @@ import {
   setStripePaymentSucceededNotifiedAtIfMissing,
   setStripeTransferIdIfMissing,
 } from '@/server/reservations/entry-repository';
-import { users } from '@/lib/db/schema';
+import { users, stations } from '@/lib/db/schema';
 import { decrementSlotBookedCount } from '@/server/station/slot-repository';
 import { notifyEntry } from '@/server/notifications/notification-service';
 import { notifyClientFeed } from '@/server/notifications/client-feed-notifications';
 import { notifyStationFeed } from '@/server/notifications/station-feed-notifications';
 import { sendEscrowReleasedNotificationsForEntry } from '@/server/notifications/escrow-released-notifications';
+import { findTipByPaymentIntentId, updateTip } from '@/server/tips/tip-repository';
 
 const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
 const STRIPE_ID_PATTERN = /^[a-zA-Z0-9_]+$/;
@@ -220,15 +221,64 @@ async function handleTransferCreated(transfer: Stripe.Transfer | Record<string, 
 
 /** When entry is `completed`, notifies once and sends transactional success email. */
 async function handlePaymentSucceeded(paymentIntentId: string, created: number | undefined): Promise<void> {
+  const succeededAt = new Date(
+    typeof created === 'number' ? created * 1000 : Date.now()
+  );
+
+  // --- Tip notification (moved from tip-service.createTip) ---
+  // Tip PaymentIntents do not map to reservation entries. Handle them first
+  // before the entry lookup, which would return null for tips.
+  try {
+    const tip = await findTipByPaymentIntentId(paymentIntentId);
+    if (tip && tip.status !== 'completed') {
+      await updateTip(tip.id, { status: 'completed' });
+
+      // Look up the station owner to send tip_received notification.
+      const stationRow = await db.query.stations.findFirst({
+        where: eq(stations.id, tip.station_id),
+        columns: { user_id: true },
+      });
+
+      // Notify station owner that a tip was received
+      if (stationRow?.user_id) {
+        notifyEntry({
+          userId: stationRow.user_id,
+          entryId: tip.reservation_id,
+          type: 'tip_received',
+          stationId: tip.station_id,
+        }).catch(() => undefined);
+      }
+
+      // Notify client that their tip was sent
+      notifyEntry({
+        userId: tip.client_id,
+        entryId: tip.reservation_id,
+        type: 'tip_sent',
+      }).catch(() => undefined);
+      notifyClientFeed({
+        userId: tip.client_id,
+        entryId: tip.reservation_id,
+        stationId: tip.station_id,
+        kind: 'tip_sent',
+        body: 'Votre pourboire a bien été envoyé. Merci !',
+      }).catch(() => undefined);
+
+      return;
+    }
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    console.error('[WEBHOOK payment_intent.succeeded] Tip processing failed', { paymentIntentId, error });
+    // Re-throw so Stripe retries. Without this, a transient DB error leaves the tip
+    // permanently stuck in 'pending' — the client was charged but no one is notified.
+    throw err;
+  }
+
+  // --- Reservation entry notification ---
   const entry = await findEntryByStripePaymentId(paymentIntentId);
   if (!entry) {
     console.warn(`Webhook: no entry found for PaymentIntent ${paymentIntentId}`);
     return;
   }
-
-  const succeededAt = new Date(
-    typeof created === 'number' ? created * 1000 : Date.now()
-  );
 
   await setStripePaymentSucceededAtIfMissing(entry.id, succeededAt);
 
