@@ -10,8 +10,8 @@
 
 import { getClientNotificationPrefs } from './user-notification-prefs-repository';
 import { insertUserNotification } from './user-notifications-repository';
-import { fetchNotificationContext, appendContextToBody } from './notification-context';
-import { getFeedTitles, minutesToHumanEnglish, minutesToHumanFrench } from './notification-messages';
+import { fetchNotificationContextWithLocale, appendContextToBody } from './notification-context';
+import { getFeedTitles, getFeedBodies, minutesToHumanEnglish, minutesToHumanFrench } from './notification-messages';
 import { resolveLocaleFromCookies } from './resolve-locale';
 
 export type ClientFeedKind =
@@ -49,9 +49,11 @@ export interface NotifyClientParams {
   entryId: string;
   stationId?: string;
   kind: ClientFeedKind;
-  body: string;
+  /** Optional override for the feed body. When omitted, the body is resolved
+   *  from the centralised getFeedBodies(locale) lookup by kind. */
+  body?: string;
   reminderMinutes?: number;
-  /** User locale for bilingual feed titles (defaults to 'fr'). */
+  /** User locale for bilingual feed titles/body (defaults to 'fr'). */
   locale?: string;
 }
 
@@ -112,6 +114,7 @@ function resolveTitle(kind: ClientFeedKind, locale: string, reminderMinutes?: nu
  * resolves: failures are logged but never thrown so the calling transaction
  * stays committed.
  * When locale is not provided, it is auto-resolved from the NEXT_LOCALE cookie.
+ * When body is not provided, it is resolved from the centralised getFeedBodies(locale) lookup.
  */
 export async function notifyClientFeed(params: NotifyClientParams): Promise<void> {
   try {
@@ -124,8 +127,10 @@ export async function notifyClientFeed(params: NotifyClientParams): Promise<void
       locale = await resolveLocaleFromCookies();
     }
 
-    const ctx = await fetchNotificationContext(params.entryId);
-    const enrichedBody = appendContextToBody(params.body, ctx);
+    const baseBody = params.body ?? getFeedBodies(locale)[params.kind];
+
+    const ctx = await fetchNotificationContextWithLocale(params.entryId, locale);
+    const enrichedBody = appendContextToBody(baseBody, ctx, locale);
 
     await insertUserNotification({
       user_id: params.userId,

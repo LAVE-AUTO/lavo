@@ -5,6 +5,7 @@ import { notifications, users } from '@/lib/db/schema';
 import { sendPushNotification } from './fcm-service';
 import { getAdminNotificationPrefs } from './user-notification-prefs-repository';
 import { insertUserNotification } from './user-notifications-repository';
+import { getAdminEventSpecs } from './notification-messages';
 
 export type AdminNotificationEventType =
   | 'station_application_submitted'
@@ -19,65 +20,21 @@ type AdminChannelPrefs = {
   email: boolean;
 };
 
-type AdminEventSpec = {
-  kind: string;
-  title: string;
-  body: string;
-  channelKey: 'station_lifecycle' | 'kyc_alerts' | 'support_alerts';
-  action_url?: string | null;
-  payload?: Record<string, unknown>;
-};
+type AdminChannelKey = 'station_lifecycle' | 'kyc_alerts' | 'support_alerts';
 
 type NotifyAdminEventParams = {
   type: AdminNotificationEventType;
   stationId?: string;
   actorUserId?: string;
   payload?: Record<string, unknown>;
-};
-
-const ADMIN_EVENT_SPECS: Record<AdminNotificationEventType, Omit<AdminEventSpec, 'payload'>> = {
-  station_application_submitted: {
-    kind: 'admin_station_application_submitted',
-    title: 'New station application',
-    body: 'A station has submitted a new application requiring review.',
-    channelKey: 'station_lifecycle',
-    action_url: '/admin/stations?status=pending_admin_validation',
-  },
-  station_application_approved: {
-    kind: 'admin_station_application_approved',
-    title: 'Station approved',
-    body: 'A station application has been approved.',
-    channelKey: 'station_lifecycle',
-    action_url: '/admin/stations?status=active',
-  },
-  kyc_expiry_reminder: {
-    kind: 'admin_kyc_expiry_reminder',
-    title: 'KYC expiry reminder',
-    body: 'A station KYC document is approaching expiry.',
-    channelKey: 'kyc_alerts',
-    action_url: '/admin/stations',
-  },
-  support_ticket_created: {
-    kind: 'admin_support_ticket_created',
-    title: 'New support ticket',
-    body: 'A new support ticket requires admin attention.',
-    channelKey: 'support_alerts',
-    action_url: '/admin/support',
-  },
-  support_message_received: {
-    kind: 'admin_support_message_received',
-    title: 'Support ticket updated',
-    body: 'A support ticket received a new client message.',
-    channelKey: 'support_alerts',
-    action_url: '/admin/support',
-  },
+  /** Admin locale for bilingual event specs (defaults to 'fr'). */
+  locale?: string;
 };
 
 function computeChannelPrefs(
   prefs: Awaited<ReturnType<typeof getAdminNotificationPrefs>>,
-  eventType: AdminNotificationEventType
+  channelKey: AdminChannelKey,
 ): AdminChannelPrefs {
-  const channelKey = ADMIN_EVENT_SPECS[eventType].channelKey;
   return prefs[channelKey];
 }
 
@@ -99,7 +56,9 @@ async function insertAuditLog(input: {
 }
 
 export async function notifyAdminEvent(params: NotifyAdminEventParams): Promise<void> {
-  const specBase = ADMIN_EVENT_SPECS[params.type];
+  const locale = params.locale ?? 'fr';
+  const specs = getAdminEventSpecs(locale);
+  const specBase = specs[params.type];
   let admins: Array<{ id: string; email: string; first_name: string | null; last_name: string | null }> = [];
   try {
     admins = await db.query.users.findMany({
@@ -121,8 +80,8 @@ export async function notifyAdminEvent(params: NotifyAdminEventParams): Promise<
   await Promise.all(
     admins.map(async (admin) => {
       const prefs = prefsMap.get(admin.id)!;
-      const channels = computeChannelPrefs(prefs, params.type);
-      const spec: AdminEventSpec = {
+      const channels = computeChannelPrefs(prefs, specBase.channelKey);
+      const spec = {
         ...specBase,
         payload: params.payload ?? undefined,
       };

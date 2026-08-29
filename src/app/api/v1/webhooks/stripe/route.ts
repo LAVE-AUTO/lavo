@@ -251,17 +251,16 @@ async function handlePaymentSucceeded(paymentIntentId: string, created: number |
 
       // Notify client that their tip was sent
       notifyEntry({
-        userId: tip.client_id,
-        entryId: tip.reservation_id,
-        type: 'tip_sent',
-      }).catch(() => undefined);
-      notifyClientFeed({
-        userId: tip.client_id,
-        entryId: tip.reservation_id,
-        stationId: tip.station_id,
-        kind: 'tip_sent',
-        body: 'Votre pourboire a bien été envoyé. Merci !',
-      }).catch(() => undefined);
+          userId: tip.client_id,
+          entryId: tip.reservation_id,
+          type: 'tip_sent',
+        }).catch(() => undefined);
+        notifyClientFeed({
+          userId: tip.client_id,
+          entryId: tip.reservation_id,
+          stationId: tip.station_id,
+          kind: 'tip_sent',
+        }).catch(() => undefined);
 
       return;
     }
@@ -344,7 +343,6 @@ async function handlePaymentAuthorized(paymentIntentId: string): Promise<void> {
       entryId: entry.id,
       stationId: entry.station_id,
       kind: 'reservation_confirmed',
-      body: 'Votre réservation est confirmée. À bientôt !',
     });
     // Notify the station only after payment is confirmed — not at creation time,
     // since pending_payment entries may never complete (card declined, timeout).
@@ -407,7 +405,6 @@ async function handlePaymentCancelled(paymentIntentId: string, reason: string): 
       entryId: cancelled.id,
       stationId: cancelled.station_id,
       kind: 'entry_cancelled',
-      body: 'Votre réservation a été annulée.',
     });
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
@@ -468,7 +465,6 @@ async function handleIntentCancelled(paymentIntentId: string, reason: string): P
       entryId: cancelled.id,
       stationId: cancelled.station_id,
       kind: 'entry_cancelled',
-      body: 'Votre réservation a été annulée.',
     });
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);

@@ -15,6 +15,8 @@ import { isTruePlatformSetting } from "@/helpers/platform-setting-boolean";
 import { sendPushNotification } from "./fcm-service";
 import { notifyEntry } from "./notification-service";
 import { notifyClientFeed } from "./client-feed-notifications";
+import { getEscrowMessages } from "./notification-messages";
+import { resolveLocale } from "./resolve-locale";
 import type { Entry } from "@/server/reservations/entry-repository";
 
 /**
@@ -25,7 +27,11 @@ import type { Entry } from "@/server/reservations/entry-repository";
 export async function sendEscrowReleasedNotificationsForEntry(
   entry: Entry,
   _succeededAt: Date,
+  cookieHeader?: string | null,
 ): Promise<void> {
+  const locale = resolveLocale(cookieHeader ?? null);
+  const escrowMessages = getEscrowMessages(locale);
+
   try {
     await notifyEntry({
       entryId: entry.id,
@@ -38,7 +44,6 @@ export async function sendEscrowReleasedNotificationsForEntry(
       entryId: entry.id,
       stationId: entry.station_id,
       kind: "invitation_to_rate",
-      body: "Évaluez votre dernière visite pour nous aider à nous améliorer.",
     });
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
@@ -90,8 +95,8 @@ export async function sendEscrowReleasedNotificationsForEntry(
     try {
       if (stationRow?.user_id) {
         await sendPushNotification(stationRow.user_id, {
-          title: "Service completed",
-          body: "Payment captured and escrow released successfully.",
+          title: escrowMessages.station.title,
+          body: escrowMessages.station.body,
           data: {
             entry_id: entry.id,
             station_id: entry.station_id,
@@ -118,8 +123,8 @@ export async function sendEscrowReleasedNotificationsForEntry(
       const results = await Promise.allSettled(
         (adminUsers ?? []).map((adminUser) =>
           sendPushNotification(adminUser.id, {
-            title: "Escrow released",
-            body: "A reservation escrow has been released successfully.",
+            title: escrowMessages.admin.title,
+            body: escrowMessages.admin.body,
             data: {
               entry_id: entry.id,
               station_id: entry.station_id,

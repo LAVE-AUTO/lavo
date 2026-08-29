@@ -5,7 +5,7 @@
  */
 
 import { sendPushNotification } from './fcm-service';
-import { getPushMessages, minutesToHumanEnglish } from './notification-messages';
+import { getPushMessages, minutesToHumanEnglish, minutesToHumanFrench } from './notification-messages';
 import { resolveLocaleFromCookies } from './resolve-locale';
 
 export type NotifyEntryParams = {
@@ -50,12 +50,20 @@ export type NotifyEntryParams = {
   locale?: string;
 };
 
-function buildReminderTitle(kind: 'reservation_reminder_5h' | 'reservation_reminder_30min', minutes: number): string {
-  const human = minutesToHumanEnglish(minutes);
-  if (kind === 'reservation_reminder_30min') {
-    return `Your appointment is in ${human}`;
+function buildReminderTitle(kind: 'reservation_reminder_5h' | 'reservation_reminder_30min', minutes: number, locale: string): string {
+  if (locale === 'en') {
+    const human = minutesToHumanEnglish(minutes);
+    if (kind === 'reservation_reminder_30min') {
+      return `Your appointment is in ${human}`;
+    }
+    return `Reminder: reservation in ${human}`;
   }
-  return `Reminder: reservation in ${human}`;
+  // French (default)
+  const human = minutesToHumanFrench(minutes);
+  if (kind === 'reservation_reminder_30min') {
+    return `Votre rendez-vous est dans ${human}`;
+  }
+  return `Rappel : réservation dans ${human}`;
 }
 
 
@@ -77,7 +85,7 @@ export async function notifyEntry(params: NotifyEntryParams): Promise<void> {
     params.reminderMinutes != null &&
     (params.type === 'reservation_reminder_5h' || params.type === 'reservation_reminder_30min')
   ) {
-    title = buildReminderTitle(params.type, params.reminderMinutes);
+    title = buildReminderTitle(params.type, params.reminderMinutes, locale);
     body = messages[params.type].body;
   } else {
     const message = messages[params.type];

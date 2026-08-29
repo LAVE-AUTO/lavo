@@ -11,6 +11,7 @@
 import { eq } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { reservations, stations, timeSlots } from '@/lib/db/schema';
+import { getContextLabels } from './notification-messages';
 
 export interface NotificationContext {
   stationName: string | null;
@@ -20,8 +21,9 @@ export interface NotificationContext {
 
 const APP_TZ = 'America/Toronto';
 
-function formatSlotDate(date: Date): string {
-  return new Intl.DateTimeFormat('fr-CA', {
+function formatSlotDate(date: Date, locale: string): string {
+  const localeTag = locale === 'en' ? 'en-US' : 'fr-CA';
+  return new Intl.DateTimeFormat(localeTag, {
     timeZone: APP_TZ,
     day: 'numeric',
     month: 'long',
@@ -33,10 +35,14 @@ function formatSlotDate(date: Date): string {
 }
 
 /**
- * Returns enrichment data for a reservation entry in one DB round-trip.
+ * Returns enrichment data for a reservation entry in one DB round-trip,
+ * formatting the time slot in the specified locale.
  * All fields are null when the entry is not found or has no time slot.
  */
-export async function fetchNotificationContext(entryId: string): Promise<NotificationContext> {
+export async function fetchNotificationContextWithLocale(
+  entryId: string,
+  locale: string,
+): Promise<NotificationContext> {
   try {
     const [row] = await db
       .select({
@@ -59,7 +65,7 @@ export async function fetchNotificationContext(entryId: string): Promise<Notific
 
     return {
       stationName: row.stationName ?? null,
-      slotTime: row.slotStart ? formatSlotDate(row.slotStart) : null,
+      slotTime: row.slotStart ? formatSlotDate(row.slotStart, locale) : null,
       amount: row.amount != null ? `${parseFloat(row.amount).toFixed(2)} $` : null,
     };
   } catch (err) {
@@ -71,18 +77,24 @@ export async function fetchNotificationContext(entryId: string): Promise<Notific
 /**
  * Appends a compact detail line to a notification body string.
  *
+ * Uses the provided locale to select context labels (Station, Créneau/Time slot, Montant/Amount).
  * Only includes fields that are non-null. Returns the original body unchanged
  * if no context is available.
  *
- * Example output:
+ * Example output (fr):
  *   "Votre réservation est confirmée. À bientôt !\n
  *    Station : Maple Shine Car Wash · Créneau : 22 juin 2026 à 09:30 · Montant : 20.00 $"
+ *
+ * Example output (en):
+ *   "Your reservation is confirmed. See you soon!\n
+ *    Station : Maple Shine Car Wash · Time slot : June 22, 2026 at 09:30 · Amount : 20.00 $"
  */
-export function appendContextToBody(body: string, ctx: NotificationContext): string {
+export function appendContextToBody(body: string, ctx: NotificationContext, locale: string = 'fr'): string {
+  const labels = getContextLabels(locale);
   const parts: string[] = [];
-  if (ctx.stationName) parts.push(`Station : ${ctx.stationName}`);
-  if (ctx.slotTime) parts.push(`Créneau : ${ctx.slotTime}`);
-  if (ctx.amount) parts.push(`Montant : ${ctx.amount}`);
+  if (ctx.stationName) parts.push(`${labels.station} : ${ctx.stationName}`);
+  if (ctx.slotTime) parts.push(`${labels.slot} : ${ctx.slotTime}`);
+  if (ctx.amount) parts.push(`${labels.amount} : ${ctx.amount}`);
   if (!parts.length) return body;
   return `${body}\n${parts.join(' · ')}`;
 }

@@ -686,7 +686,6 @@ export async function cancelEntry(
       entryId,
       stationId: entry.station_id,
       kind: 'queue_cancelled_by_client',
-      body: "Vous avez annulé votre place dans la file d'attente.",
     });
     await notifyStationFeed({
       stationId: entry.station_id,
@@ -754,7 +753,6 @@ export async function cancelEntry(
     entryId,
     stationId: entry.station_id,
     kind: 'entry_cancelled',
-    body: "Votre réservation a été annulée.",
   });
   await notifyStationFeed({
     stationId: entry.station_id,
@@ -973,7 +971,6 @@ export async function upgradeQueueToReservation(
     entryId,
     stationId,
     kind: 'reservation_created',
-    body: 'Votre réservation a été enregistrée. Complétez le paiement pour confirmer.',
   });
   await notifyStationFeed({
     stationId,
@@ -1115,7 +1112,6 @@ export async function upgradeQueueToReservationByStartTime(
     entryId,
     stationId,
     kind: 'reservation_created',
-    body: 'Votre réservation a été enregistrée. Complétez le paiement pour confirmer.',
   });
   await notifyStationFeed({
     stationId,
@@ -1328,21 +1324,18 @@ export async function setEntryStatusByStation(
   const hasRealClient = !entry.walk_in_client_email;
   if (status === 'in_progress' && hasRealClient) {
     notifyEntry({ entryId, userId: entry.user_id, stationId, type: 'service_started' }).catch(() => {});
-    notifyClientFeed({ userId: entry.user_id, entryId, stationId, kind: 'service_started', body: 'Votre lavage a commencé. Vous serez notifié quand il sera terminé.' }).catch(() => {});
+    notifyClientFeed({ userId: entry.user_id, entryId, stationId, kind: 'service_started' }).catch(() => {});
   } else if (status === 'cancelled' && hasRealClient) {
     // Reservations in 'confirmed' status are handled by the early return above (with penalty
     // logic and its own notification). This covers the remaining cancellable states — a
     // pending_payment reservation, or any queue entry — which previously fired no notification
     // at all, leaving the client to discover the cancellation by reopening the app.
-    const body = entry.entry_type === 'queue'
-      ? "Votre place dans la file d'attente a été annulée par la station."
-      : 'Votre réservation a été annulée par la station.';
     notifyEntry({ entryId, userId: entry.user_id, stationId, type: 'entry_cancelled' }).catch(() => {});
-    notifyClientFeed({ userId: entry.user_id, entryId, stationId, kind: 'entry_cancelled', body }).catch(() => {});
+    notifyClientFeed({ userId: entry.user_id, entryId, stationId, kind: 'entry_cancelled' }).catch(() => {});
   } else if (status === 'completed') {
     if (hasRealClient) {
       notifyEntry({ entryId, userId: entry.user_id, stationId, type: 'service_completed' }).catch(() => {});
-      notifyClientFeed({ userId: entry.user_id, entryId, stationId, kind: 'service_completed', body: 'Votre lavage est terminé ! Venez récupérer votre véhicule.' }).catch(() => {});
+      notifyClientFeed({ userId: entry.user_id, entryId, stationId, kind: 'service_completed' }).catch(() => {});
     } else if (updated.walk_in_client_email && !updated.walk_in_receipt_sent_at) {
       /* Read from `updated` (the RETURNING row) to avoid a race where two
        * concurrent "Complete" requests both read walk_in_receipt_sent_at=null

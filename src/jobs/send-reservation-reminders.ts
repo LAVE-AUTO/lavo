@@ -42,25 +42,6 @@ export type SendRemindersResult = {
   reminders_30min: { processed: number; succeeded: number; failed: number };
 };
 
-function minutesToHumanFrench(minutes: number): string {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  const parts: string[] = [];
-  if (h > 0) parts.push(`${h} heure${h > 1 ? 's' : ''}`);
-  if (m > 0) parts.push(`${m} minute${m > 1 ? 's' : ''}`);
-  return parts.join(' ');
-}
-
-function buildReminderFeedBody(windowMinutes: number): string {
-  return `Votre réservation est dans ${minutesToHumanFrench(windowMinutes)}.`;
-}
-
-const FIXED_FEED_BODIES: Record<FixedReminderKind, string> = {
-  reservation_reminder_24h: 'Vous avez une réservation prévue demain.',
-  reservation_reminder_2h:  'Votre réservation est dans 2 heures.',
-  reservation_reminder_1h:  'Votre réservation est dans 1 heure.',
-};
-
 
 /**
  * Sends reminders for a single time window.
@@ -73,11 +54,6 @@ async function sendRemindersForWindow(
   const entries = await listReservationsForReminder(windowMinutes, TOLERANCE_MINUTES);
   let succeeded = 0;
   let failed = 0;
-
-  const feedBody =
-    type in FIXED_FEED_BODIES
-      ? FIXED_FEED_BODIES[type as FixedReminderKind]
-      : buildReminderFeedBody(windowMinutes);
 
   const isConfigurable = type === 'reservation_reminder_5h' || type === 'reservation_reminder_30min';
 
@@ -94,7 +70,6 @@ async function sendRemindersForWindow(
       entryId: entry.id,
       stationId: entry.station_id,
       kind: type,
-      body: feedBody,
       ...(isConfigurable && { reminderMinutes: windowMinutes }),
     });
   });

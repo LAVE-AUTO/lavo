@@ -1,14 +1,20 @@
 /**
- * Centralised bilingual notification messages for push (FCM) and client feed (in-app).
+ * Centralised bilingual notification messages for push (FCM), client feed
+ * (in-app), admin feed, context labels, and escrow notifications.
  *
- * PUSH_MESSAGES: English push notification titles and bodies (used by notifyEntry).
- * TITLES: French client feed notification titles (used by notifyClientFeed).
+ * PUSH_MESSAGES: push notification titles and bodies (used by notifyEntry).
+ * FEED_TITLES: client feed notification titles (used by notifyClientFeed).
+ * FEED_BODIES: client feed notification bodies (used by notifyClientFeed).
+ * CONTEXT_LABELS: labels appended to notification bodies by appendContextToBody.
+ * ADMIN_EVENTS: admin notification event specs (used by notifyAdminEvent).
+ * ESCROW_MESSAGES: escrow-specific push messages for station and admin.
  *
- * The lookup functions return the correct locale set, defaulting to 'fr'.
+ * All lookup functions default to French when the locale is not recognised.
  */
 
 import type { NotifyEntryParams } from './notification-service';
 import type { ClientFeedKind } from './client-feed-notifications';
+import type { AdminNotificationEventType } from './admin-notification-service';
 
 // ---- Push messages (English original + French translation) ----
 
@@ -89,9 +95,7 @@ const PUSH_BY_LOCALE: Record<'en' | 'fr', Record<NotifyEntryParams['type'], Push
 
 // ---- Feed titles (French original + English translation) ----
 
-type FeedTitle = string;
-
-const FEED_TITLES_FR: Record<ClientFeedKind, FeedTitle> = {
+const FEED_TITLES_FR: Record<ClientFeedKind, string> = {
   reservation_created:       'Réservation créée',
   reservation_confirmed:     'Paiement reçu',
   payment_failed:            'Paiement échoué',
@@ -122,7 +126,7 @@ const FEED_TITLES_FR: Record<ClientFeedKind, FeedTitle> = {
   reservation_reminder_30min:'Rappel : réservation dans 30 minutes',
 };
 
-const FEED_TITLES_EN: Record<ClientFeedKind, FeedTitle> = {
+const FEED_TITLES_EN: Record<ClientFeedKind, string> = {
   reservation_created:       'Reservation created',
   reservation_confirmed:     'Payment received',
   payment_failed:            'Payment failed',
@@ -153,9 +157,209 @@ const FEED_TITLES_EN: Record<ClientFeedKind, FeedTitle> = {
   reservation_reminder_30min:'Reminder: upcoming reservation',
 };
 
-const FEED_TITLES_BY_LOCALE: Record<'en' | 'fr', Record<ClientFeedKind, FeedTitle>> = {
+const FEED_TITLES_BY_LOCALE: Record<'en' | 'fr', Record<ClientFeedKind, string>> = {
   en: FEED_TITLES_EN,
   fr: FEED_TITLES_FR,
+};
+
+// ---- Feed bodies (French original from callers + English translation) ----
+
+const FEED_BODIES_FR: Record<ClientFeedKind, string> = {
+  reservation_created:       'Votre réservation a été enregistrée. Complétez le paiement pour confirmer.',
+  reservation_confirmed:     'Votre réservation est confirmée. À bientôt !',
+  payment_failed:            'Votre paiement n\'a pas pu être traité. Veuillez réessayer.',
+  queue_joined:              'Vous êtes dans la file d\'attente. Vous serez notifié quand ce sera votre tour.',
+  moved_to_queue:            'Votre créneau est passé. Vous avez été placé en tête de file d\'attente.',
+  entry_cancelled:           'Votre réservation a été annulée.',
+  reservation_cancelled:     'Votre réservation a été annulée et un remboursement a été initié.',
+  queue_cancelled_by_client: 'Vous avez annulé votre place dans la file d\'attente.',
+  queue_no_show:             'Votre réservation a été annulée car la station a fermé pour la journée.',
+  service_started:           'Votre lavage a commencé. Vous serez notifié quand il sera terminé.',
+  service_completed:         'Votre lavage est terminé ! Venez récupérer votre véhicule.',
+  client_late:               'Votre créneau de réservation est dépassé. Vous avez été placé en tête de la file d\'attente.',
+  queue_pick:                'La station est prête pour vous. Rendez-vous à la baie de lavage.',
+  queue_position_changed:    'Votre position dans la file d\'attente a été mise à jour.',
+  reservation_rescheduled:   'Votre réservation a été déplacée vers un nouveau créneau.',
+  extra_time_delay:          'Votre rendez-vous a été décalé. Veuillez vérifier l\'application pour l\'heure mise à jour.',
+  slot_beyond_closing:       'Votre créneau dépasse l\'heure de fermeture. Vous pouvez annuler pour un remboursement complet ou conserver votre rendez-vous - la station vous accueillera.',
+  delay_accepted:            'La station a accepté votre arrivée tardive. Veuillez vous présenter dès que possible.',
+  delay_refused:             'La station ne peut pas accueillir votre arrivée en retard. Veuillez vous présenter à l\'heure prévue.',
+  invitation_to_rate:        'Évaluez votre dernière visite pour nous aider à nous améliorer.',
+  support_ticket_created:    'Votre demande a été enregistrée avec succès.',
+  support_message_received:  'Vous avez reçu une réponse à votre ticket de support.',
+  tip_sent:                  'Votre pourboire a bien été envoyé. Merci !',
+  reservation_reminder_24h:  'Vous avez une réservation prévue pour demain. Préparez-vous !',
+  reservation_reminder_2h:   'Votre rendez-vous est dans 2 heures. N\'oubliez pas !',
+  reservation_reminder_1h:   'Votre rendez-vous est dans 1 heure. Veuillez vous y rendre rapidement.',
+  reservation_reminder_5h:   'N\'oubliez pas de confirmer votre présence 30 minutes avant votre rendez-vous.',
+  reservation_reminder_30min:'Veuillez confirmer votre présence maintenant pour conserver votre créneau.',
+};
+
+const FEED_BODIES_EN: Record<ClientFeedKind, string> = {
+  reservation_created:       'Your booking has been registered. Complete payment to confirm.',
+  reservation_confirmed:     'Your reservation is confirmed. See you soon!',
+  payment_failed:            'Your payment could not be processed. Please try again.',
+  queue_joined:              'You are in the walk-in queue. We will notify you when it is your turn.',
+  moved_to_queue:            'Your reservation time has passed. You have been placed at the front of the walk-in queue.',
+  entry_cancelled:           'Your booking has been cancelled.',
+  reservation_cancelled:     'Your reservation has been cancelled and a refund has been initiated.',
+  queue_cancelled_by_client: 'You have cancelled your place in the queue.',
+  queue_no_show:             'Your queue booking has been cancelled because the station has closed for the day.',
+  service_started:           'Your car wash has begun. We will notify you when it is complete.',
+  service_completed:         'Your car wash is done! Come pick up your vehicle.',
+  client_late:               'Your reservation window has passed. You have been placed at the front of the walk-in queue.',
+  queue_pick:                'The station is ready for you. Please proceed to the wash bay.',
+  queue_position_changed:    'Your position in the queue has been updated.',
+  reservation_rescheduled:   'Your reservation has been moved to a new time slot.',
+  extra_time_delay:          'Your appointment has been delayed. Please check the app for your updated time.',
+  slot_beyond_closing:       'Your slot falls outside station hours due to a service overrun. You may cancel for a full refund or keep your appointment - the station will accommodate you.',
+  delay_accepted:            'The station has accepted your late arrival. Please proceed as soon as possible.',
+  delay_refused:             'The station cannot accommodate your late arrival. Please proceed to your appointment on time.',
+  invitation_to_rate:        'Rate your last visit to help us improve.',
+  support_ticket_created:    'Your request has been registered successfully.',
+  support_message_received:  'You have received a reply to your support ticket.',
+  tip_sent:                  'Your tip has been sent successfully. Thank you!',
+  reservation_reminder_24h:  'You have a reservation scheduled for tomorrow. Get ready!',
+  reservation_reminder_2h:   'Your appointment is coming up in 2 hours. Do not forget!',
+  reservation_reminder_1h:   'Your appointment is in 1 hour. Please head over soon.',
+  reservation_reminder_5h:   'Do not forget to confirm your presence 30 minutes before your appointment.',
+  reservation_reminder_30min:'Please confirm your presence now so your slot is kept.',
+};
+
+const FEED_BODIES_BY_LOCALE: Record<'en' | 'fr', Record<ClientFeedKind, string>> = {
+  en: FEED_BODIES_EN,
+  fr: FEED_BODIES_FR,
+};
+
+// ---- Context labels (appended to notification bodies) ----
+
+type ContextLabels = { station: string; slot: string; amount: string };
+
+const CONTEXT_LABELS_FR: ContextLabels = {
+  station: 'Station',
+  slot: 'Créneau',
+  amount: 'Montant',
+};
+
+const CONTEXT_LABELS_EN: ContextLabels = {
+  station: 'Station',
+  slot: 'Time slot',
+  amount: 'Amount',
+};
+
+const CONTEXT_LABELS_BY_LOCALE: Record<'en' | 'fr', ContextLabels> = {
+  en: CONTEXT_LABELS_EN,
+  fr: CONTEXT_LABELS_FR,
+};
+
+// ---- Admin event specs (French original + English translation) ----
+
+type AdminEventSpec = {
+  kind: string;
+  title: string;
+  body: string;
+  channelKey: 'station_lifecycle' | 'kyc_alerts' | 'support_alerts';
+  action_url?: string;
+};
+
+const ADMIN_EVENTS_EN: Record<AdminNotificationEventType, AdminEventSpec> = {
+  station_application_submitted: {
+    kind: 'admin_station_application_submitted',
+    title: 'New station application',
+    body: 'A station has submitted a new application requiring review.',
+    channelKey: 'station_lifecycle',
+    action_url: '/admin/stations?status=pending_admin_validation',
+  },
+  station_application_approved: {
+    kind: 'admin_station_application_approved',
+    title: 'Station approved',
+    body: 'A station application has been approved.',
+    channelKey: 'station_lifecycle',
+    action_url: '/admin/stations?status=active',
+  },
+  kyc_expiry_reminder: {
+    kind: 'admin_kyc_expiry_reminder',
+    title: 'KYC expiry reminder',
+    body: 'A station KYC document is approaching expiry.',
+    channelKey: 'kyc_alerts',
+    action_url: '/admin/stations',
+  },
+  support_ticket_created: {
+    kind: 'admin_support_ticket_created',
+    title: 'New support ticket',
+    body: 'A new support ticket requires admin attention.',
+    channelKey: 'support_alerts',
+    action_url: '/admin/support',
+  },
+  support_message_received: {
+    kind: 'admin_support_message_received',
+    title: 'Support ticket updated',
+    body: 'A support ticket received a new client message.',
+    channelKey: 'support_alerts',
+    action_url: '/admin/support',
+  },
+};
+
+const ADMIN_EVENTS_FR: Record<AdminNotificationEventType, AdminEventSpec> = {
+  station_application_submitted: {
+    kind: 'admin_station_application_submitted',
+    title: 'Nouvelle demande de station',
+    body: 'Une station a soumis une nouvelle demande nécessitant une révision.',
+    channelKey: 'station_lifecycle',
+    action_url: '/admin/stations?status=pending_admin_validation',
+  },
+  station_application_approved: {
+    kind: 'admin_station_application_approved',
+    title: 'Station approuvée',
+    body: 'La demande d\'une station a été approuvée.',
+    channelKey: 'station_lifecycle',
+    action_url: '/admin/stations?status=active',
+  },
+  kyc_expiry_reminder: {
+    kind: 'admin_kyc_expiry_reminder',
+    title: 'Rappel d\'expiration KYC',
+    body: 'Un document KYC de station approche de son expiration.',
+    channelKey: 'kyc_alerts',
+    action_url: '/admin/stations',
+  },
+  support_ticket_created: {
+    kind: 'admin_support_ticket_created',
+    title: 'Nouveau ticket de support',
+    body: 'Un nouveau ticket de support nécessite l\'attention d\'un administrateur.',
+    channelKey: 'support_alerts',
+    action_url: '/admin/support',
+  },
+  support_message_received: {
+    kind: 'admin_support_message_received',
+    title: 'Ticket de support mis à jour',
+    body: 'Un ticket de support a reçu un nouveau message client.',
+    channelKey: 'support_alerts',
+    action_url: '/admin/support',
+  },
+};
+
+const ADMIN_EVENTS_BY_LOCALE: Record<'en' | 'fr', Record<AdminNotificationEventType, AdminEventSpec>> = {
+  en: ADMIN_EVENTS_EN,
+  fr: ADMIN_EVENTS_FR,
+};
+
+// ---- Escrow push messages (station + admin) ----
+
+type EscrowPushMessage = { title: string; body: string };
+
+const ESCROW_MESSAGES_EN = {
+  station: { title: 'Service completed', body: 'Payment captured and escrow released successfully.' } as EscrowPushMessage,
+  admin: { title: 'Escrow released', body: 'A reservation escrow has been released successfully.' } as EscrowPushMessage,
+};
+
+const ESCROW_MESSAGES_FR = {
+  station: { title: 'Service terminé', body: 'Paiement capturé et escrow libéré avec succès.' } as EscrowPushMessage,
+  admin: { title: 'Escrow libéré', body: 'L\'escrow d\'une réservation a été libéré avec succès.' } as EscrowPushMessage,
+};
+
+const ESCROW_MESSAGES_BY_LOCALE: Record<'en' | 'fr', typeof ESCROW_MESSAGES_EN> = {
+  en: ESCROW_MESSAGES_EN,
+  fr: ESCROW_MESSAGES_FR,
 };
 
 // ---- Shared humanization helpers ----
@@ -193,6 +397,39 @@ export function getPushMessages(locale: string): Record<NotifyEntryParams['type'
  * Returns client feed notification titles for the given locale.
  * Defaults to French when the locale is not recognised.
  */
-export function getFeedTitles(locale: string): Record<ClientFeedKind, FeedTitle> {
+export function getFeedTitles(locale: string): Record<ClientFeedKind, string> {
   return FEED_TITLES_BY_LOCALE[locale as 'en' | 'fr'] ?? FEED_TITLES_FR;
+}
+
+/**
+ * Returns client feed notification bodies for the given locale.
+ * Defaults to French when the locale is not recognised.
+ */
+export function getFeedBodies(locale: string): Record<ClientFeedKind, string> {
+  return FEED_BODIES_BY_LOCALE[locale as 'en' | 'fr'] ?? FEED_BODIES_FR;
+}
+
+/**
+ * Returns context labels (station, slot, amount) for the given locale.
+ * Used by appendContextToBody to format the detail line.
+ * Defaults to French when the locale is not recognised.
+ */
+export function getContextLabels(locale: string): ContextLabels {
+  return CONTEXT_LABELS_BY_LOCALE[locale as 'en' | 'fr'] ?? CONTEXT_LABELS_FR;
+}
+
+/**
+ * Returns admin notification event specs (title, body, channel) for the given locale.
+ * Defaults to French when the locale is not recognised.
+ */
+export function getAdminEventSpecs(locale: string): Record<AdminNotificationEventType, AdminEventSpec> {
+  return ADMIN_EVENTS_BY_LOCALE[locale as 'en' | 'fr'] ?? ADMIN_EVENTS_FR;
+}
+
+/**
+ * Returns escrow-specific push messages (station + admin) for the given locale.
+ * Defaults to French when the locale is not recognised.
+ */
+export function getEscrowMessages(locale: string): typeof ESCROW_MESSAGES_EN {
+  return ESCROW_MESSAGES_BY_LOCALE[locale as 'en' | 'fr'] ?? ESCROW_MESSAGES_FR;
 }

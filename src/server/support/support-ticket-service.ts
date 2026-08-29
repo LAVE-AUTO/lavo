@@ -79,7 +79,6 @@ export async function createSupportTicket(
         userId,
         entryId: ticket.id,
         kind: 'support_ticket_created',
-        body: 'Votre demande a été enregistrée avec succès.',
       });
       await notifyAdminEvent({
         type: 'support_ticket_created',
@@ -156,7 +155,6 @@ export async function addSupportMessage(
         userId: recipientId,
         entryId: ticket.id,
         kind: 'support_message_received',
-        body: 'Vous avez reçu une réponse à votre ticket.',
       });
     }
   }
