@@ -217,7 +217,6 @@ export async function markQueueNoShows(): Promise<MarkNoShowsResult> {
         entryId: entry.id,
         stationId: entry.station_id,
         kind: 'queue_no_show',
-        body: 'Votre réservation a été annulée car la station a fermé pour la journée.',
       });
     } catch (e) {
       console.error('[NO_SHOW_NOTIFY_FAILED]', {

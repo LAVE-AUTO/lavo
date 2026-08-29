@@ -53,10 +53,6 @@ async function notifyAffected(
   type: 'slot_beyond_closing' | 'extra_time_delay',
   extraMinutes: number
 ): Promise<number> {
-  const clientFeedBody = type === 'slot_beyond_closing'
-    ? "Votre créneau dépasse l'heure de fermeture. Vous pouvez annuler pour un remboursement complet."
-    : `Votre rendez-vous a été décalé de ${extraMinutes} min.`;
-
   const results = await Promise.allSettled(
     entries.map(async (affected) => {
       await notifyEntry({
@@ -71,7 +67,6 @@ async function notifyAffected(
         entryId: affected.id,
         stationId: affected.station_id,
         kind: type,
-        body: clientFeedBody,
       });
     })
   );

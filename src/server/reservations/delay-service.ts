@@ -9,10 +9,12 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { delayRequests } from '@/lib/db/schema';
 import { ConflictError, NotFoundError } from '@/lib/errors';
+import { findById } from '@/server/auth/user-repository';
 import { findStationById } from '@/server/station/station-repository';
 import { notifyEntry } from '@/server/notifications/notification-service';
 import { notifyStationFeed } from '@/server/notifications/station-feed-notifications';
 import { notifyClientFeed } from '@/server/notifications/client-feed-notifications';
+import { getUserLocale } from '@/server/notifications/user-locale-service';
 import { findEntryByIdAndStation, findEntryByIdAndUser } from './entry-repository';
 import {
   listDelayRequestsByStation,
@@ -117,13 +119,15 @@ export async function signalDelay(
   /* Drop a row in the in-app feed so the merchant sees the bell badge update
    * even when FCM is not configured (typical in dev). The repo already gates
    * on the manager's notification preferences. */
+  const clientUser = await findById(userId);
+  const clientName = clientUser
+    ? [clientUser.first_name, clientUser.last_name].filter(Boolean).join(' ') || userId
+    : userId;
   await notifyStationFeed({
     stationId: entry.station_id,
     entryId: reservationId,
     kind: 'delay_request',
-    body: (message ?? '').trim().length > 0
-      ? `Message du client : ${(message ?? '').trim().slice(0, 200)}`
-      : 'Le client signale un retard pour sa réservation.',
+    args: { clientName, message: message ?? undefined },
   });
 
   return row;
@@ -169,6 +173,8 @@ export async function acceptDelay(
     .returning();
   if (!updated) throw new Error('Update delay request failed');
 
+  const clientLocale = await getUserLocale(entry.user_id);
+
   try {
     await notifyEntry({
       entryId: reservationId,
@@ -176,6 +182,7 @@ export async function acceptDelay(
       stationId,
       type: 'delay_accepted',
       payload: { station_message: acceptMessage || null, max_delay_minutes: maxDelayMinutes },
+      locale: clientLocale,
     });
   } catch (e) {
     console.error('[DELAY_ACCEPT] Failed to notify client', { reservationId, error: e instanceof Error ? e.message : String(e) });
@@ -183,17 +190,24 @@ export async function acceptDelay(
 
   /* In-app feed: surfaces in the client's notification bell even when FCM
    * is not configured (typical in dev). Prefer the station's own words. */
-  const feedBody = acceptMessage.length > 0
-    ? acceptMessage
-    : maxDelayMinutes != null
-      ? `La station accepte votre retard (jusqu'à ${maxDelayMinutes} min).`
-      : 'La station accepte votre arrivée tardive. Présentez-vous dès que possible.';
+  let feedBody: string | undefined;
+  if (acceptMessage.length > 0) {
+    feedBody = clientLocale === 'en'
+      ? `The station accepts your delay. ${acceptMessage}`
+      : `La station accepte votre retard. ${acceptMessage}`;
+  } else if (maxDelayMinutes != null) {
+    feedBody = clientLocale === 'en'
+      ? `The station accepts your delay (up to ${maxDelayMinutes} min).`
+      : `La station accepte votre retard (jusqu'à ${maxDelayMinutes} min).`;
+  }
+  // When no custom message and no maxDelay, let the centralized body resolve automatically.
   await notifyClientFeed({
     userId: entry.user_id,
     entryId: reservationId,
     stationId,
     kind: 'delay_accepted',
-    body: feedBody,
+    locale: clientLocale,
+    ...(feedBody ? { body: feedBody } : {}),
   });
 
   return updated;
@@ -231,25 +245,35 @@ export async function refuseDelay(
     .returning();
   if (!updated) throw new Error('Update delay request failed');
 
+  const clientLocale = await getUserLocale(entry.user_id);
+
   try {
     await notifyEntry({
       entryId: reservationId,
       userId: entry.user_id,
       stationId,
       type: 'delay_refused',
+      locale: clientLocale,
     });
   } catch (e) {
     console.error('[DELAY_REFUSE] Failed to notify client', { reservationId, error: e instanceof Error ? e.message : String(e) });
   }
 
+  let feedBody: string | undefined;
+  if (refusalReason && refusalReason.trim().length > 0) {
+    const trimmedReason = refusalReason.trim().slice(0, 200);
+    feedBody = clientLocale === 'en'
+      ? `The station cannot accommodate a late arrival. Reason: ${trimmedReason}`
+      : `La station ne peut pas vous accueillir en retard. Motif : ${trimmedReason}`;
+  }
+  // When no refusal reason, let the centralized body resolve automatically.
   await notifyClientFeed({
     userId: entry.user_id,
     entryId: reservationId,
     stationId,
     kind: 'delay_refused',
-    body: refusalReason && refusalReason.trim().length > 0
-      ? `La station ne peut pas vous accueillir en retard. Motif : ${refusalReason.trim().slice(0, 200)}`
-      : 'La station ne peut pas vous accueillir en retard. Présentez-vous à l\'heure prévue.',
+    locale: clientLocale,
+    ...(feedBody ? { body: feedBody } : {}),
   });
 
   return updated;

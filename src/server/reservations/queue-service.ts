@@ -151,7 +151,6 @@ export async function joinQueue(
     entryId: entry.id,
     stationId,
     kind: 'queue_joined',
-    body: "Vous êtes dans la file d'attente. Vous serez notifié quand ce sera votre tour.",
   });
 
   /* Push to the station owner's in-app feed (best-effort, never blocks). */
@@ -161,7 +160,7 @@ export async function joinQueue(
     stationId,
     entryId: entry.id,
     kind: 'queue_new',
-    body: `${clientName} a rejoint la file d'attente (${entryPrice.toFixed(2)} $)`,
+    args: { clientName, createdAt: entry.created_at ?? undefined, amount: entryPrice.toFixed(2) },
   });
 
   return { entry, clientSecret };
@@ -224,7 +223,6 @@ export async function moveReservationToQueue(entryId: string): Promise<Entry> {
     entryId,
     stationId,
     kind: 'moved_to_queue',
-    body: "Votre créneau est passé. Vous avez été placé en tête de file d'attente.",
   });
   return updated;
 }
@@ -266,7 +264,6 @@ export async function pickQueueEntry(stationId: string, queueEntryId: string): P
       entryId: queueEntryId,
       stationId,
       kind: 'queue_pick',
-      body: 'La station est prête pour vous. Rendez-vous à la baie de lavage.',
     });
   } catch (e) {
     console.error('Failed to send pick notification for entry', queueEntryId, e);

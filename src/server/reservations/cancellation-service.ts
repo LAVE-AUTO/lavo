@@ -372,9 +372,6 @@ async function performCancellation(
     entryId: reservationId,
     stationId: reservation.station_id,
     kind: 'reservation_cancelled',
-    body: cancelledByStation
-      ? 'La station a annulé votre réservation. Un remboursement a été initié.'
-      : 'Votre réservation a été annulée et un remboursement a été initié.',
   });
 
   return { entry: updated, refundedAmount, penaltyAmount, isLateCancellation };

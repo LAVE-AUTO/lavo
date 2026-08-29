@@ -35,6 +35,7 @@ import { notifyEntry } from '@/server/notifications/notification-service';
 import { notifyStationFeed } from '@/server/notifications/station-feed-notifications';
 import { notifyClientFeed } from '@/server/notifications/client-feed-notifications';
 import { sendEscrowReleasedNotificationsForEntry } from '@/server/notifications/escrow-released-notifications';
+import { getUserLocale } from '@/server/notifications/user-locale-service';
 import { sendWalkInReceiptEmail } from '@/lib/email';
 import { findStationById } from '@/server/station/station-repository';
 import { findMatchingAvailabilitySlot } from '@/server/station/post-availability-service';
@@ -532,7 +533,7 @@ export async function cancelEntry(
       stationId: entry.station_id,
       entryId,
       kind: 'reservation_cancelled_by_client',
-      body: `${clientName} a annulé sa réservation (${toDecimal(entry.amount_paid)} $)`,
+      args: { clientName, amount: toDecimal(entry.amount_paid) },
     });
     return {
       entry: result.entry,
@@ -686,13 +687,12 @@ export async function cancelEntry(
       entryId,
       stationId: entry.station_id,
       kind: 'queue_cancelled_by_client',
-      body: "Vous avez annulé votre place dans la file d'attente.",
     });
     await notifyStationFeed({
       stationId: entry.station_id,
       entryId,
       kind: 'queue_cancelled_by_client',
-      body: `${clientName} a annulé sa place en file (${toDecimal(entry.amount_paid)} $)`,
+      args: { clientName, createdAt: entry.created_at ?? undefined, amount: toDecimal(entry.amount_paid) },
     });
     return { entry: updated, penaltyAmount, refundedAmount, isLateCancellation: true };
   }
@@ -754,15 +754,16 @@ export async function cancelEntry(
     entryId,
     stationId: entry.station_id,
     kind: 'entry_cancelled',
-    body: "Votre réservation a été annulée.",
   });
   await notifyStationFeed({
     stationId: entry.station_id,
     entryId,
     kind: entry.entry_type === 'reservation' ? 'reservation_cancelled_by_client' : 'queue_cancelled_by_client',
-    body: entry.entry_type === 'reservation'
-      ? `${clientName} a annulé sa réservation (${toDecimal(entry.amount_paid)} $)`
-      : `${clientName} a annulé sa place en file (${toDecimal(entry.amount_paid)} $)`,
+    args: {
+      clientName,
+      createdAt: entry.created_at ?? undefined,
+      amount: toDecimal(entry.amount_paid),
+    },
   });
   return { entry: updated };
 }
@@ -973,13 +974,12 @@ export async function upgradeQueueToReservation(
     entryId,
     stationId,
     kind: 'reservation_created',
-    body: 'Votre réservation a été enregistrée. Complétez le paiement pour confirmer.',
   });
   await notifyStationFeed({
     stationId,
     entryId,
     kind: 'queue_upgraded_to_reservation',
-    body: `${clientName} a converti sa place en réservation (${amountTotal.toFixed(2)} $)`,
+    args: { clientName, amount: amountTotal.toFixed(2) },
   });
 
   return { entry: updated, clientSecret };
@@ -1115,13 +1115,12 @@ export async function upgradeQueueToReservationByStartTime(
     entryId,
     stationId,
     kind: 'reservation_created',
-    body: 'Votre réservation a été enregistrée. Complétez le paiement pour confirmer.',
   });
   await notifyStationFeed({
     stationId,
     entryId,
     kind: 'queue_upgraded_to_reservation',
-    body: `${clientName} a converti sa place en réservation (${amountTotal.toFixed(2)} $)`,
+    args: { clientName, amount: amountTotal.toFixed(2) },
   });
 
   return { entry: updated, clientSecret };
@@ -1328,21 +1327,18 @@ export async function setEntryStatusByStation(
   const hasRealClient = !entry.walk_in_client_email;
   if (status === 'in_progress' && hasRealClient) {
     notifyEntry({ entryId, userId: entry.user_id, stationId, type: 'service_started' }).catch(() => {});
-    notifyClientFeed({ userId: entry.user_id, entryId, stationId, kind: 'service_started', body: 'Votre lavage a commencé. Vous serez notifié quand il sera terminé.' }).catch(() => {});
+    notifyClientFeed({ userId: entry.user_id, entryId, stationId, kind: 'service_started' }).catch(() => {});
   } else if (status === 'cancelled' && hasRealClient) {
     // Reservations in 'confirmed' status are handled by the early return above (with penalty
     // logic and its own notification). This covers the remaining cancellable states — a
     // pending_payment reservation, or any queue entry — which previously fired no notification
     // at all, leaving the client to discover the cancellation by reopening the app.
-    const body = entry.entry_type === 'queue'
-      ? "Votre place dans la file d'attente a été annulée par la station."
-      : 'Votre réservation a été annulée par la station.';
     notifyEntry({ entryId, userId: entry.user_id, stationId, type: 'entry_cancelled' }).catch(() => {});
-    notifyClientFeed({ userId: entry.user_id, entryId, stationId, kind: 'entry_cancelled', body }).catch(() => {});
+    notifyClientFeed({ userId: entry.user_id, entryId, stationId, kind: 'entry_cancelled' }).catch(() => {});
   } else if (status === 'completed') {
     if (hasRealClient) {
       notifyEntry({ entryId, userId: entry.user_id, stationId, type: 'service_completed' }).catch(() => {});
-      notifyClientFeed({ userId: entry.user_id, entryId, stationId, kind: 'service_completed', body: 'Votre lavage est terminé ! Venez récupérer votre véhicule.' }).catch(() => {});
+      notifyClientFeed({ userId: entry.user_id, entryId, stationId, kind: 'service_completed' }).catch(() => {});
     } else if (updated.walk_in_client_email && !updated.walk_in_receipt_sent_at) {
       /* Read from `updated` (the RETURNING row) to avoid a race where two
        * concurrent "Complete" requests both read walk_in_receipt_sent_at=null
@@ -1369,6 +1365,7 @@ async function sendWalkInReceiptEmailForEntry(entry: Entry): Promise<void> {
   const vehicleFormatLabel = entry.vehicle_format_id
     ? (await findFormatById(entry.vehicle_format_id))?.label
     : undefined;
+  const clientLocale = await getUserLocale(entry.user_id);
   await sendWalkInReceiptEmail({
     to: entry.walk_in_client_email,
     clientName: entry.walk_in_client_name ?? undefined,
@@ -1376,6 +1373,7 @@ async function sendWalkInReceiptEmailForEntry(entry: Entry): Promise<void> {
     serviceName: serviceRow?.name,
     vehicleFormatLabel,
     completedAt: entry.completed_at ?? new Date(),
+    locale: clientLocale,
   });
   await updateEntry(entry.id, { walk_in_receipt_sent_at: new Date() });
 }

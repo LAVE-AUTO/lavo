@@ -521,7 +521,6 @@ export async function rescheduleReservation(
       entryId: newEntry.id,
       stationId: reservation.station_id,
       kind: 'reservation_rescheduled',
-      body: 'Votre réservation a été déplacée vers un nouveau créneau.',
     });
   } catch (e) {
     console.error('[RESCHEDULE_CLIENT_NOTIFY_FAILED]', {

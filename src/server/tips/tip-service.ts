@@ -20,8 +20,8 @@
  *   6. Create Stripe PaymentIntent (destination charge, 0% platform fee)
  *   7. Insert tip record with status=pending
  *   8. Denormalize tip_amount onto reservation row
- *   9. Send notifications (fire-and-forget)
- *   10. Return tip + client_secret for payment confirmation UI
+ *   9. Return tip + client_secret for payment confirmation UI
+ *   10. Notifications are sent via the payment_intent.succeeded webhook (not here)
  *
  * Idempotency:
  *   - Unique constraint on reservation_id prevents concurrent duplicates
@@ -34,8 +34,6 @@ import { AppError } from '@/lib/errors';
 import { HTTP_STATUS } from '@/helpers/constants';
 import { DEFAULT_PLATFORM_CURRENCY } from '@/helpers/server-constants';
 import { createTipPaymentIntent } from '@/server/payments/payment-service';
-import { notifyEntry } from '@/server/notifications/notification-service';
-import { notifyClientFeed } from '@/server/notifications/client-feed-notifications';
 import { getPlatformSettingWithFallback, getActiveCommissionRate } from '@/server/admin/platform-settings-service';
 import * as repo from './tip-repository';
 import type { CreateTipInput } from '@/validators/tip';
@@ -231,30 +229,6 @@ export async function createTip(
       .where(eq(reservations.id, reservationId));
     return updated ?? reservedTip;
   });
-
-  // 11. Notify station - fire-and-forget (notification failure must not abort the tip).
-  if (station.user_id) {
-    notifyEntry({
-      userId: station.user_id,
-      entryId: reservationId,
-      type: 'tip_received',
-      stationId: reservation.station_id,
-    }).catch(() => undefined);
-  }
-
-  // 12. Notify client (confirmation) - fire-and-forget.
-  notifyEntry({
-    userId,
-    entryId: reservationId,
-    type: 'tip_sent',
-  }).catch(() => undefined);
-  notifyClientFeed({
-    userId,
-    entryId: reservationId,
-    stationId: reservation.station_id,
-    kind: 'tip_sent',
-    body: 'Votre pourboire a bien été envoyé. Merci !',
-  }).catch(() => undefined);
 
   return { tip, clientSecret };
 }

@@ -11,6 +11,7 @@
 import { findStationsWantingDailyReport } from '@/server/station/station-repository';
 import { getStationDailySummary } from '@/server/station/station-analytics-repository';
 import { sendStationDailyReportEmail } from '@/lib/email';
+import { getUserLocale } from '@/server/notifications/user-locale-service';
 import { runWithConcurrencyLimit } from '@/helpers/concurrency';
 
 const LOG_PREFIX = '[send-station-daily-report]';
@@ -39,8 +40,10 @@ export async function runSendStationDailyReport(): Promise<SendDailyReportResult
       skipped += 1;
       return;
     }
+    const stationLocale = await getUserLocale(recipient.owner_user_id);
     await sendStationDailyReportEmail({
       to: recipient.owner_email,
+      locale: stationLocale,
       stationName: recipient.station_name,
       date: reportDate,
       completed: summary.completed,

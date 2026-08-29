@@ -710,7 +710,7 @@ export async function sendStationRejectionEmail(
 export async function sendStationApplicationAdminNotification(
   stationName: string,
   stationId: string,
-  opts?: { context?: 'application' | 'approval'; qrPublicUrl?: string }
+  opts?: { context?: 'application' | 'approval'; qrPublicUrl?: string; locale?: string }
 ): Promise<void> {
   const dbAdminEmail = await getPlatformSetting('admin_notification_email');
   const adminEmail = (dbAdminEmail?.trim() || process.env.ADMIN_NOTIFICATION_EMAIL?.trim()) ?? '';
@@ -772,17 +772,24 @@ export async function sendStationApplicationAdminNotification(
       <p style="margin: 0;"><strong>Station ID:</strong> ${safeId}</p>
     `;
 
+  const locale = opts?.locale ?? 'en';
+
   await client.emails.send({
     from: FROM,
     to: adminEmail,
     subject,
-    html: brandedEmail('en', {
-      greeting: context === 'approval' ? 'Station approval completed' : 'New station application',
+    html: brandedEmail(locale as Locale, {
+      greeting: context === 'approval'
+        ? locale === 'en' ? 'Station approval completed' : 'Approbation de station terminée'
+        : locale === 'en' ? 'New station application' : 'Nouvelle demande de station',
       bodyHtml,
-      footNote:
-        context === 'approval'
+      footNote: context === 'approval'
+        ? locale === 'en'
           ? 'QR image fallback to link-only is monitored and should remain rare.'
-          : 'Please review the application in the admin panel.',
+          : "Le repli de l'image QR vers un lien simple est surveillé et devrait rester rare."
+        : locale === 'en'
+          ? 'Please review the application in the admin panel.'
+          : "Veuillez examiner la demande dans le panneau d'administration.",
     }),
   });
 }
@@ -793,6 +800,7 @@ export async function sendAdminOperationalEmail(params: {
   subject: string;
   body: string;
   actionUrl?: string;
+  locale?: string;
 }): Promise<void> {
   const client = getResendClient();
   if (!client) {
@@ -801,6 +809,7 @@ export async function sendAdminOperationalEmail(params: {
   }
   if (!isReasonableRecipientEmail(params.to)) return;
 
+  const locale = params.locale ?? 'en';
   const safeName = escapeHtmlPlain(safePlainTextSnippet(params.adminName ?? 'Admin', 100));
   const safeBody = escapeHtmlPlain(safePlainTextSnippet(params.body, 2000));
   const safeActionUrl = safeHttpUrlForEmailHref(
@@ -812,10 +821,10 @@ export async function sendAdminOperationalEmail(params: {
     from: FROM,
     to: params.to,
     subject: `[Hurryline Admin] ${safeSubject}`,
-    html: brandedEmail('en', {
-      greeting: `Hello ${safeName},`,
+    html: brandedEmail(locale as Locale, {
+      greeting: locale === 'en' ? `Hello ${safeName},` : `Bonjour ${safeName},`,
       bodyHtml: safeBody,
-      ...(safeActionUrl ? { ctaUrl: safeActionUrl, ctaLabel: 'Open admin panel' } : {}),
+      ...(safeActionUrl ? { ctaUrl: safeActionUrl, ctaLabel: locale === 'en' ? 'Open admin panel' : "Ouvrir le panneau d'administration" } : {}),
     }),
   });
 }
@@ -1099,8 +1108,9 @@ export async function sendKycExpiryReminderEmail(params: {
   thresholdDays: number;
   stationName: string;
   isAdmin: boolean;
+  locale?: string;
 }): Promise<void> {
-  const { toEmail, documentType, expiryDate, thresholdDays, stationName, isAdmin } = params;
+  const { toEmail, documentType, expiryDate, thresholdDays, stationName, isAdmin, locale = 'fr' } = params;
 
   const client = getResendClient();
   if (!client) {
@@ -1111,43 +1121,44 @@ export async function sendKycExpiryReminderEmail(params: {
 
   const safeDocType = escapeHtmlPlain(safePlainTextSnippet(documentType, 50));
   const safeName = escapeHtmlPlain(safePlainTextSnippet(stationName, 200));
-  const formattedExpiry = expiryDate.toLocaleDateString('fr-FR');
+  const formattedExpiry = expiryDate.toLocaleDateString(locale === 'en' ? 'en-CA' : 'fr-FR');
 
   const subject = isAdmin
-    ? `[Hurryline Admin] Document KYC expirant dans ${thresholdDays} jours - ${safePlainTextSnippet(stationName, 100)}`
-    : `[Hurryline] Votre document KYC expire dans ${thresholdDays} jours`;
+    ? locale === 'en'
+      ? `[Hurryline Admin] KYC document expiring in ${thresholdDays} days - ${safePlainTextSnippet(stationName, 100)}`
+      : `[Hurryline Admin] Document KYC expirant dans ${thresholdDays} jours - ${safePlainTextSnippet(stationName, 100)}`
+    : locale === 'en'
+      ? `[Hurryline] Your KYC document expires in ${thresholdDays} days`
+      : `[Hurryline] Votre document KYC expire dans ${thresholdDays} jours`;
 
-  const greeting = isAdmin ? 'Notification administrateur KYC' : 'Bonjour,';
+  const greeting = isAdmin
+    ? locale === 'en' ? 'KYC Admin Notification' : 'Notification administrateur KYC'
+    : locale === 'en' ? 'Hello,' : 'Bonjour,';
 
   const bodyHtml = isAdmin
-    ? `
-      <p style="margin: 0 0 8px;">Un document KYC arrive à expiration sous <strong>${thresholdDays} jours</strong>.</p>
-      <p style="margin: 0 0 8px;"><strong>Station :</strong> ${safeName}</p>
-      <p style="margin: 0 0 8px;"><strong>Type de document :</strong> ${safeDocType}</p>
-      <p style="margin: 0 0 8px;"><strong>Date d'expiration :</strong> ${formattedExpiry}</p>
-      <p style="margin: 0; color: #888; font-size: 14px;">Veuillez contacter la station si aucune action n'est entreprise.</p>
-    `
-    : `
-      <p style="margin: 0 0 8px;">
-        Votre document <strong>${safeDocType}</strong> pour la station <strong>${safeName}</strong>
-        expire le <strong>${formattedExpiry}</strong>, soit dans <strong>${thresholdDays} jours</strong>.
-      </p>
-      <p style="margin: 0; color: #444;">
-        Veuillez renouveler ce document et le soumettre depuis votre espace station avant la date d'expiration
-        afin d'éviter toute interruption de service.
-      </p>
-    `;
+    ? locale === 'en'
+      ? `<p style="margin: 0 0 8px;">A KYC document is expiring in <strong>${thresholdDays} days</strong>.</p><p style="margin: 0 0 8px;"><strong>Station:</strong> ${safeName}</p><p style="margin: 0 0 8px;"><strong>Document type:</strong> ${safeDocType}</p><p style="margin: 0 0 8px;"><strong>Expiry date:</strong> ${formattedExpiry}</p><p style="margin: 0; color: #888; font-size: 14px;">Please contact the station if no action is taken.</p>`
+      : `<p style="margin: 0 0 8px;">Un document KYC arrive &agrave; expiration sous <strong>${thresholdDays} jours</strong>.</p><p style="margin: 0 0 8px;"><strong>Station :</strong> ${safeName}</p><p style="margin: 0 0 8px;"><strong>Type de document :</strong> ${safeDocType}</p><p style="margin: 0 0 8px;"><strong>Date d'expiration :</strong> ${formattedExpiry}</p><p style="margin: 0; color: #888; font-size: 14px;">Veuillez contacter la station si aucune action n'est entreprise.</p>`
+    : locale === 'en'
+      ? `<p style="margin: 0 0 8px;">Your <strong>${safeDocType}</strong> document for station <strong>${safeName}</strong> expires on <strong>${formattedExpiry}</strong>, in <strong>${thresholdDays} days</strong>.</p><p style="margin: 0; color: #444;">Please renew this document and submit it from your station dashboard before the expiry date to avoid any service interruption.</p>`
+      : `<p style="margin: 0 0 8px;">Votre document <strong>${safeDocType}</strong> pour la station <strong>${safeName}</strong> expire le <strong>${formattedExpiry}</strong>, soit dans <strong>${thresholdDays} jours</strong>.</p><p style="margin: 0; color: #444;">Veuillez renouveler ce document et le soumettre depuis votre espace station avant la date d'expiration afin d'&eacute;viter toute interruption de service.</p>`;
+
+  const footNote = isAdmin
+    ? locale === 'en'
+      ? 'This email is sent automatically to platform administrator(s).'
+      : 'Cet e-mail est envoy&eacute; automatiquement au(x) administrateur(s) de la plateforme.'
+    : locale === 'en'
+      ? 'If you have already renewed this document, please submit it from your station dashboard.'
+      : "Si vous avez d&eacute;j&agrave; renouvel&eacute; ce document, veuillez l'envoyer depuis votre espace station.";
 
   await client.emails.send({
     from: FROM,
     to: toEmail,
     subject,
-    html: brandedEmail('fr', {
+    html: brandedEmail(locale as Locale, {
       greeting,
       bodyHtml,
-      footNote: isAdmin
-        ? 'Cet e-mail est envoyé automatiquement au(x) administrateur(s) de la plateforme.'
-        : "Si vous avez déjà renouvelé ce document, veuillez l'envoyer depuis votre espace station.",
+      footNote,
     }),
   });
 }

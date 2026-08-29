@@ -112,7 +112,6 @@ export async function recoverStalledPayments(
           entryId: entry.id,
           stationId: entry.station_id,
           kind: 'reservation_confirmed',
-          body: 'Votre réservation est confirmée. À bientôt !',
         }).catch(() => {});
       } else {
         result.skipped += 1; // Already confirmed by concurrent webhook.

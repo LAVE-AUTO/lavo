@@ -23,6 +23,7 @@ import {
 import { APP_URL } from '@/helpers/constants';
 import { buildStationQrPublicUrl } from '@/server/qr/qr-token-service';
 import { notifyAdminEvent } from '@/server/notifications/admin-notification-service';
+import { getUserLocale } from '@/server/notifications/user-locale-service';
 import { createStripeConnectAccount } from '@/server/payments/payment-service';
 import {
   ConflictError,
@@ -306,7 +307,7 @@ export async function getStationById(id: string): Promise<StationWithDocuments> 
 export async function approveStation(
   adminId: string,
   stationId: string,
-  locale: 'fr' | 'en' = 'fr',
+  _locale?: 'fr' | 'en',
   documentExpiryDates?: Array<{ document_id: string; expiry_date: Date }>
 ): Promise<void> {
   const station = await findStationById(stationId);
@@ -370,15 +371,17 @@ export async function approveStation(
     }
   });
 
+  const ownerLocale = await getUserLocale(stationUser.id);
+
   let qrPublicUrl: string | undefined;
   try {
-    qrPublicUrl = buildStationQrPublicUrl({ origin: APP_URL, locale, stationId: station.id });
+    qrPublicUrl = buildStationQrPublicUrl({ origin: APP_URL, locale: ownerLocale, stationId: station.id });
   } catch (e) {
     console.error('[STATION_APPROVAL_QR_URL_GENERATION_FAILED]', { stationId, error: e instanceof Error ? e.message : String(e) });
   }
 
   // M-4: stationUser already fetched (H-2) - no need for fire-and-forget user lookup.
-  sendStationApprovalEmail(stationUser.email, station.name, locale, { qrPublicUrl })
+  sendStationApprovalEmail(stationUser.email, station.name, ownerLocale, { qrPublicUrl })
     .catch((e) => console.error('[APPROVE_EMAIL_FAILED]', { stationId, error: e instanceof Error ? e.message : String(e) }));
 
   sendStationApplicationAdminNotification(station.name, station.id, { context: 'approval', qrPublicUrl })

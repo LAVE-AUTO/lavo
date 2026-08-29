@@ -10,7 +10,9 @@
 
 import { getClientNotificationPrefs } from './user-notification-prefs-repository';
 import { insertUserNotification } from './user-notifications-repository';
-import { fetchNotificationContext, appendContextToBody } from './notification-context';
+import { fetchNotificationContextWithLocale, appendContextToBody } from './notification-context';
+import { getFeedTitles, getFeedBodies, minutesToHumanEnglish, minutesToHumanFrench } from './notification-messages';
+import { getUserLocale } from './user-locale-service';
 
 export type ClientFeedKind =
   | 'reservation_created'
@@ -47,8 +49,12 @@ export interface NotifyClientParams {
   entryId: string;
   stationId?: string;
   kind: ClientFeedKind;
-  body: string;
+  /** Optional override for the feed body. When omitted, the body is resolved
+   *  from the centralised getFeedBodies(locale) lookup by kind. */
+  body?: string;
   reminderMinutes?: number;
+  /** User locale for bilingual feed titles/body (defaults to 'fr'). */
+  locale?: string;
 }
 
 /* Map each kind to the client preference key that gates delivery. */
@@ -83,37 +89,6 @@ const KIND_TO_PREF: Record<ClientFeedKind, keyof Awaited<ReturnType<typeof getCl
   reservation_reminder_30min:'reminder',
 };
 
-const TITLES: Record<ClientFeedKind, string> = {
-  reservation_created:       'Réservation créée',
-  reservation_confirmed:     'Paiement reçu',
-  payment_failed:            'Paiement échoué',
-  queue_joined:              "File d'attente rejointe",
-  moved_to_queue:            "Déplacé en file d'attente",
-  entry_cancelled:           'Réservation annulée',
-  reservation_cancelled:     'Réservation annulée',
-  queue_cancelled_by_client: "File d'attente annulée",
-  queue_no_show:             'Absence : réservation annulée',
-  service_started:           'Service démarré',
-  service_completed:         'Service terminé',
-  client_late:               "Déplacé en file d'attente",
-  queue_pick:                "C'est votre tour !",
-  queue_position_changed:    'Position mise à jour',
-  reservation_rescheduled:   'Réservation replanifiée',
-  extra_time_delay:          'Retard de rendez-vous',
-  slot_beyond_closing:       'Créneau dépassant la fermeture',
-  delay_accepted:            'Retard accepté',
-  delay_refused:             'Retard refusé',
-  invitation_to_rate:        'Donnez votre avis',
-  support_ticket_created:    'Ticket de support créé',
-  support_message_received:  'Nouveau message de support',
-  tip_sent:                  'Pourboire envoyé',
-  reservation_reminder_24h:  'Rappel : réservation demain',
-  reservation_reminder_2h:   'Rappel : réservation dans 2 heures',
-  reservation_reminder_1h:   'Rappel : réservation dans 1 heure',
-  reservation_reminder_5h:   'Rappel : réservation dans 5 heures',
-  reservation_reminder_30min:'Rappel : réservation dans 30 minutes',
-};
-
 function resolveActionUrl(kind: ClientFeedKind, entryId: string): string {
   if (kind === 'support_ticket_created' || kind === 'support_message_received') {
     return '/client/support';
@@ -121,26 +96,25 @@ function resolveActionUrl(kind: ClientFeedKind, entryId: string): string {
   return `/client/reservations/${entryId}`;
 }
 
-function minutesToHumanFrench(minutes: number): string {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  const parts: string[] = [];
-  if (h > 0) parts.push(`${h} heure${h > 1 ? 's' : ''}`);
-  if (m > 0) parts.push(`${m} minute${m > 1 ? 's' : ''}`);
-  return parts.join(' ');
-}
-
-function resolveTitle(kind: ClientFeedKind, reminderMinutes?: number): string {
+function resolveTitle(kind: ClientFeedKind, locale: string, reminderMinutes?: number): string {
   if (reminderMinutes != null) {
-    return `Rappel : réservation dans ${minutesToHumanFrench(reminderMinutes)}`;
+    const human = locale === 'en'
+      ? minutesToHumanEnglish(reminderMinutes)
+      : minutesToHumanFrench(reminderMinutes);
+    return locale === 'en'
+      ? `Reminder: reservation in ${human}`
+      : `Rappel : réservation dans ${human}`;
   }
-  return TITLES[kind];
+  const titles = getFeedTitles(locale);
+  return titles[kind];
 }
 
 /**
  * Inserts a `user_notifications` row addressed to the client. Always
  * resolves: failures are logged but never thrown so the calling transaction
  * stays committed.
+ * When locale is not provided, it is auto-resolved from the user's DB preference.
+ * When body is not provided, it is resolved from the centralised getFeedBodies(locale) lookup.
  */
 export async function notifyClientFeed(params: NotifyClientParams): Promise<void> {
   try {
@@ -148,13 +122,20 @@ export async function notifyClientFeed(params: NotifyClientParams): Promise<void
     const prefKey = KIND_TO_PREF[params.kind];
     if (prefs[prefKey] === false) return;
 
-    const ctx = await fetchNotificationContext(params.entryId);
-    const enrichedBody = appendContextToBody(params.body, ctx);
+    let locale = params.locale;
+    if (!locale) {
+      locale = await getUserLocale(params.userId);
+    }
+
+    const baseBody = params.body ?? getFeedBodies(locale)[params.kind];
+
+    const ctx = await fetchNotificationContextWithLocale(params.entryId, locale);
+    const enrichedBody = appendContextToBody(baseBody, ctx, locale);
 
     await insertUserNotification({
       user_id: params.userId,
       kind: params.kind,
-      title: resolveTitle(params.kind, params.reminderMinutes),
+      title: resolveTitle(params.kind, locale, params.reminderMinutes),
       body: enrichedBody,
       action_url: resolveActionUrl(params.kind, params.entryId),
       payload: {
