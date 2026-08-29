@@ -35,6 +35,7 @@ import { notifyEntry } from '@/server/notifications/notification-service';
 import { notifyStationFeed } from '@/server/notifications/station-feed-notifications';
 import { notifyClientFeed } from '@/server/notifications/client-feed-notifications';
 import { sendEscrowReleasedNotificationsForEntry } from '@/server/notifications/escrow-released-notifications';
+import { getUserLocale } from '@/server/notifications/user-locale-service';
 import { sendWalkInReceiptEmail } from '@/lib/email';
 import { findStationById } from '@/server/station/station-repository';
 import { findMatchingAvailabilitySlot } from '@/server/station/post-availability-service';
@@ -532,7 +533,7 @@ export async function cancelEntry(
       stationId: entry.station_id,
       entryId,
       kind: 'reservation_cancelled_by_client',
-      body: `${clientName} a annulé sa réservation (${toDecimal(entry.amount_paid)} $)`,
+      args: { clientName, amount: toDecimal(entry.amount_paid) },
     });
     return {
       entry: result.entry,
@@ -691,7 +692,7 @@ export async function cancelEntry(
       stationId: entry.station_id,
       entryId,
       kind: 'queue_cancelled_by_client',
-      body: `${clientName} a annulé sa place en file (${toDecimal(entry.amount_paid)} $)`,
+      args: { clientName, createdAt: entry.created_at ?? undefined, amount: toDecimal(entry.amount_paid) },
     });
     return { entry: updated, penaltyAmount, refundedAmount, isLateCancellation: true };
   }
@@ -758,9 +759,11 @@ export async function cancelEntry(
     stationId: entry.station_id,
     entryId,
     kind: entry.entry_type === 'reservation' ? 'reservation_cancelled_by_client' : 'queue_cancelled_by_client',
-    body: entry.entry_type === 'reservation'
-      ? `${clientName} a annulé sa réservation (${toDecimal(entry.amount_paid)} $)`
-      : `${clientName} a annulé sa place en file (${toDecimal(entry.amount_paid)} $)`,
+    args: {
+      clientName,
+      createdAt: entry.created_at ?? undefined,
+      amount: toDecimal(entry.amount_paid),
+    },
   });
   return { entry: updated };
 }
@@ -976,7 +979,7 @@ export async function upgradeQueueToReservation(
     stationId,
     entryId,
     kind: 'queue_upgraded_to_reservation',
-    body: `${clientName} a converti sa place en réservation (${amountTotal.toFixed(2)} $)`,
+    args: { clientName, amount: amountTotal.toFixed(2) },
   });
 
   return { entry: updated, clientSecret };
@@ -1117,7 +1120,7 @@ export async function upgradeQueueToReservationByStartTime(
     stationId,
     entryId,
     kind: 'queue_upgraded_to_reservation',
-    body: `${clientName} a converti sa place en réservation (${amountTotal.toFixed(2)} $)`,
+    args: { clientName, amount: amountTotal.toFixed(2) },
   });
 
   return { entry: updated, clientSecret };
@@ -1362,6 +1365,7 @@ async function sendWalkInReceiptEmailForEntry(entry: Entry): Promise<void> {
   const vehicleFormatLabel = entry.vehicle_format_id
     ? (await findFormatById(entry.vehicle_format_id))?.label
     : undefined;
+  const clientLocale = await getUserLocale(entry.user_id);
   await sendWalkInReceiptEmail({
     to: entry.walk_in_client_email,
     clientName: entry.walk_in_client_name ?? undefined,
@@ -1369,6 +1373,7 @@ async function sendWalkInReceiptEmailForEntry(entry: Entry): Promise<void> {
     serviceName: serviceRow?.name,
     vehicleFormatLabel,
     completedAt: entry.completed_at ?? new Date(),
+    locale: clientLocale,
   });
   await updateEntry(entry.id, { walk_in_receipt_sent_at: new Date() });
 }

@@ -160,7 +160,7 @@ export async function joinQueue(
     stationId,
     entryId: entry.id,
     kind: 'queue_new',
-    body: `${clientName} a rejoint la file d'attente (${entryPrice.toFixed(2)} $)`,
+    args: { clientName, createdAt: entry.created_at ?? undefined, amount: entryPrice.toFixed(2) },
   });
 
   return { entry, clientSecret };

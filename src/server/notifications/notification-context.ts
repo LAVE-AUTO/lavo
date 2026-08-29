@@ -61,8 +61,6 @@ export async function fetchNotificationContextWithLocale(
       return { stationName: null, slotTime: null, amount: null };
     }
 
-    console.log('[NOTIF_CTX] row:', { stationName: row.stationName, slotStart: row.slotStart, amount: row.amount });
-
     return {
       stationName: row.stationName ?? null,
       slotTime: row.slotStart ? formatSlotDate(row.slotStart, locale) : null,

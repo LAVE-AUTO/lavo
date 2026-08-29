@@ -16,7 +16,7 @@ import { sendPushNotification } from "./fcm-service";
 import { notifyEntry } from "./notification-service";
 import { notifyClientFeed } from "./client-feed-notifications";
 import { getEscrowMessages } from "./notification-messages";
-import { resolveLocale } from "./resolve-locale";
+import { getUserLocale } from "./user-locale-service";
 import type { Entry } from "@/server/reservations/entry-repository";
 
 /**
@@ -27,10 +27,8 @@ import type { Entry } from "@/server/reservations/entry-repository";
 export async function sendEscrowReleasedNotificationsForEntry(
   entry: Entry,
   _succeededAt: Date,
-  cookieHeader?: string | null,
 ): Promise<void> {
-  const locale = resolveLocale(cookieHeader ?? null);
-  const escrowMessages = getEscrowMessages(locale);
+  const clientLocale = await getUserLocale(entry.user_id);
 
   try {
     await notifyEntry({
@@ -38,12 +36,14 @@ export async function sendEscrowReleasedNotificationsForEntry(
       userId: entry.user_id,
       stationId: entry.station_id,
       type: "invitation_to_rate",
+      locale: clientLocale,
     });
     await notifyClientFeed({
       userId: entry.user_id,
       entryId: entry.id,
       stationId: entry.station_id,
       kind: "invitation_to_rate",
+      locale: clientLocale,
     });
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
@@ -81,6 +81,7 @@ export async function sendEscrowReleasedNotificationsForEntry(
         to: emailTo,
         stationName: stationRow?.name,
         entryId: entry.id,
+        locale: clientLocale,
       });
     }
   } catch (err) {
@@ -94,9 +95,11 @@ export async function sendEscrowReleasedNotificationsForEntry(
   if (stationPushEnabled) {
     try {
       if (stationRow?.user_id) {
+        const stationLocale = await getUserLocale(stationRow.user_id);
+        const stationMessages = getEscrowMessages(stationLocale);
         await sendPushNotification(stationRow.user_id, {
-          title: escrowMessages.station.title,
-          body: escrowMessages.station.body,
+          title: stationMessages.station.title,
+          body: stationMessages.station.body,
           data: {
             entry_id: entry.id,
             station_id: entry.station_id,
@@ -121,17 +124,19 @@ export async function sendEscrowReleasedNotificationsForEntry(
       });
       // Use allSettled so a single FCM failure does not abort pushes to other admins.
       const results = await Promise.allSettled(
-        (adminUsers ?? []).map((adminUser) =>
-          sendPushNotification(adminUser.id, {
-            title: escrowMessages.admin.title,
-            body: escrowMessages.admin.body,
+        (adminUsers ?? []).map(async (adminUser) => {
+          const adminLocale = await getUserLocale(adminUser.id);
+          const adminMessages = getEscrowMessages(adminLocale);
+          return sendPushNotification(adminUser.id, {
+            title: adminMessages.admin.title,
+            body: adminMessages.admin.body,
             data: {
               entry_id: entry.id,
               station_id: entry.station_id,
               type: "escrow_released_admin",
             },
-          }),
-        ),
+          });
+        }),
       );
       results.forEach((result, i) => {
         if (result.status === "rejected") {

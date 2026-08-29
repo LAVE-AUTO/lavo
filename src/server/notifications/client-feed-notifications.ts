@@ -12,7 +12,7 @@ import { getClientNotificationPrefs } from './user-notification-prefs-repository
 import { insertUserNotification } from './user-notifications-repository';
 import { fetchNotificationContextWithLocale, appendContextToBody } from './notification-context';
 import { getFeedTitles, getFeedBodies, minutesToHumanEnglish, minutesToHumanFrench } from './notification-messages';
-import { resolveLocaleFromCookies } from './resolve-locale';
+import { getUserLocale } from './user-locale-service';
 
 export type ClientFeedKind =
   | 'reservation_created'
@@ -113,7 +113,7 @@ function resolveTitle(kind: ClientFeedKind, locale: string, reminderMinutes?: nu
  * Inserts a `user_notifications` row addressed to the client. Always
  * resolves: failures are logged but never thrown so the calling transaction
  * stays committed.
- * When locale is not provided, it is auto-resolved from the NEXT_LOCALE cookie.
+ * When locale is not provided, it is auto-resolved from the user's DB preference.
  * When body is not provided, it is resolved from the centralised getFeedBodies(locale) lookup.
  */
 export async function notifyClientFeed(params: NotifyClientParams): Promise<void> {
@@ -124,7 +124,7 @@ export async function notifyClientFeed(params: NotifyClientParams): Promise<void
 
     let locale = params.locale;
     if (!locale) {
-      locale = await resolveLocaleFromCookies();
+      locale = await getUserLocale(params.userId);
     }
 
     const baseBody = params.body ?? getFeedBodies(locale)[params.kind];

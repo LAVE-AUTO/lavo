@@ -6,7 +6,7 @@
 
 import { sendPushNotification } from './fcm-service';
 import { getPushMessages, minutesToHumanEnglish, minutesToHumanFrench } from './notification-messages';
-import { resolveLocaleFromCookies } from './resolve-locale';
+import { getUserLocale } from './user-locale-service';
 
 export type NotifyEntryParams = {
   entryId: string;
@@ -70,12 +70,12 @@ function buildReminderTitle(kind: 'reservation_reminder_5h' | 'reservation_remin
 /**
  * Sends a push notification for an entry event via FCM and logs the intent.
  * Messages are resolved via the bilingual message table, keyed by locale.
- * When locale is not provided, it is auto-resolved from the NEXT_LOCALE cookie.
+ * When locale is not provided, it is auto-resolved from the user's DB preference.
  */
 export async function notifyEntry(params: NotifyEntryParams): Promise<void> {
   let locale = params.locale;
   if (!locale) {
-    locale = await resolveLocaleFromCookies();
+    locale = await getUserLocale(params.userId);
   }
   const messages = getPushMessages(locale);
   let title: string | undefined;

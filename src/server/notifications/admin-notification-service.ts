@@ -6,6 +6,7 @@ import { sendPushNotification } from './fcm-service';
 import { getAdminNotificationPrefs } from './user-notification-prefs-repository';
 import { insertUserNotification } from './user-notifications-repository';
 import { getAdminEventSpecs } from './notification-messages';
+import { getUserLocale } from './user-locale-service';
 
 export type AdminNotificationEventType =
   | 'station_application_submitted'
@@ -14,12 +15,6 @@ export type AdminNotificationEventType =
   | 'support_ticket_created'
   | 'support_message_received';
 
-type AdminChannelPrefs = {
-  in_app: boolean;
-  push: boolean;
-  email: boolean;
-};
-
 type AdminChannelKey = 'station_lifecycle' | 'kyc_alerts' | 'support_alerts';
 
 type NotifyAdminEventParams = {
@@ -27,16 +22,7 @@ type NotifyAdminEventParams = {
   stationId?: string;
   actorUserId?: string;
   payload?: Record<string, unknown>;
-  /** Admin locale for bilingual event specs (defaults to 'fr'). */
-  locale?: string;
 };
-
-function computeChannelPrefs(
-  prefs: Awaited<ReturnType<typeof getAdminNotificationPrefs>>,
-  channelKey: AdminChannelKey,
-): AdminChannelPrefs {
-  return prefs[channelKey];
-}
 
 async function insertAuditLog(input: {
   userId: string;
@@ -56,9 +42,6 @@ async function insertAuditLog(input: {
 }
 
 export async function notifyAdminEvent(params: NotifyAdminEventParams): Promise<void> {
-  const locale = params.locale ?? 'fr';
-  const specs = getAdminEventSpecs(locale);
-  const specBase = specs[params.type];
   let admins: Array<{ id: string; email: string; first_name: string | null; last_name: string | null }> = [];
   try {
     admins = await db.query.users.findMany({
@@ -79,8 +62,11 @@ export async function notifyAdminEvent(params: NotifyAdminEventParams): Promise<
 
   await Promise.all(
     admins.map(async (admin) => {
+      const locale = await getUserLocale(admin.id);
+      const specs = getAdminEventSpecs(locale);
+      const specBase = specs[params.type];
       const prefs = prefsMap.get(admin.id)!;
-      const channels = computeChannelPrefs(prefs, specBase.channelKey);
+      const channels = prefs[specBase.channelKey];
       const spec = {
         ...specBase,
         payload: params.payload ?? undefined,
@@ -130,6 +116,7 @@ export async function notifyAdminEvent(params: NotifyAdminEventParams): Promise<
             subject: spec.title,
             body: spec.body,
             actionUrl: spec.action_url ?? undefined,
+            locale,
           });
           await insertAuditLog({ userId: admin.id, stationId: params.stationId, event: params.type, type: 'email', status: 'sent' });
         } catch {

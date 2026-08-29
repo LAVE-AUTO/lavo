@@ -362,6 +362,31 @@ const ESCROW_MESSAGES_BY_LOCALE: Record<'en' | 'fr', typeof ESCROW_MESSAGES_EN> 
   fr: ESCROW_MESSAGES_FR,
 };
 
+// ---- KYC expiry reminder messages ----
+
+type KycMessages = {
+  title: string;
+  body: (docType: string, days: number) => string;
+  adminTitle: string;
+  adminBody: (stationName: string, docType: string, days: number) => string;
+};
+
+const KYC_MESSAGES_FR: KycMessages = {
+  title: 'Document KYC expirant bientôt',
+  body: (docType: string, days: number) => `Votre document ${docType} expire dans ${days} jours.`,
+  adminTitle: 'Document KYC expirant bientôt',
+  adminBody: (stationName: string, docType: string, days: number) =>
+    `Station "${stationName}" - le document ${docType} expire dans ${days} jours.`,
+};
+
+const KYC_MESSAGES_EN: KycMessages = {
+  title: 'KYC document expiring soon',
+  body: (docType: string, days: number) => `Your ${docType} document expires in ${days} days.`,
+  adminTitle: 'KYC document expiring soon',
+  adminBody: (stationName: string, docType: string, days: number) =>
+    `Station "${stationName}" - document ${docType} expires in ${days} days.`,
+};
+
 // ---- Shared humanization helpers ----
 
 export function minutesToHumanEnglish(minutes: number): string {
@@ -432,4 +457,12 @@ export function getAdminEventSpecs(locale: string): Record<AdminNotificationEven
  */
 export function getEscrowMessages(locale: string): typeof ESCROW_MESSAGES_EN {
   return ESCROW_MESSAGES_BY_LOCALE[locale as 'en' | 'fr'] ?? ESCROW_MESSAGES_FR;
+}
+
+/**
+ * Returns KYC expiry reminder messages (station + admin) for the given locale.
+ * Defaults to French when the locale is not recognised.
+ */
+export function getKycMessages(locale: string): KycMessages {
+  return locale === 'en' ? KYC_MESSAGES_EN : KYC_MESSAGES_FR;
 }

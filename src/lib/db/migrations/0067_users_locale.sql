@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "locale" varchar(5) NOT NULL DEFAULT 'fr';

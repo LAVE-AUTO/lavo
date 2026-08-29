@@ -47,6 +47,8 @@ export const users = pgTable(
       .notNull()
       .default(0),
     stripe_customer_id: varchar("stripe_customer_id", { length: 100 }),
+    // Preferred locale for notifications and emails ('fr' or 'en').
+    locale: varchar("locale", { length: 5 }).notNull().default("fr"),
     created_at: timestamp("created_at", {
       mode: "date",
       withTimezone: true,

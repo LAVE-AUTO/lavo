@@ -583,6 +583,7 @@ export type DailyReportRecipient = {
   station_id: string;
   station_name: string;
   owner_email: string;
+  owner_user_id: string;
 };
 
 /**
@@ -595,6 +596,7 @@ export async function findStationsWantingDailyReport(): Promise<DailyReportRecip
       station_id: stations.id,
       station_name: stations.name,
       owner_email: users.email,
+      owner_user_id: users.id,
     })
     .from(stations)
     .innerJoin(users, eq(users.id, stations.user_id))

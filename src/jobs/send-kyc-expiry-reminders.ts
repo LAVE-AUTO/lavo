@@ -25,6 +25,8 @@ import {
 } from '@/server/station/document-repository';
 import { sendPushNotification } from '@/server/notifications/fcm-service';
 import { notifyAdminEvent } from '@/server/notifications/admin-notification-service';
+import { getUserLocale } from '@/server/notifications/user-locale-service';
+import { getKycMessages } from '@/server/notifications/notification-messages';
 import { sendKycExpiryReminderEmail } from '@/lib/email';
 import { runWithConcurrencyLimit } from '@/helpers/concurrency';
 
@@ -162,12 +164,14 @@ async function notifyStationOwner(
   documentType: string,
   thresholdDays: number
 ): Promise<void> {
+  const stationLocale = await getUserLocale(stationUserId);
+  const kycMessages = getKycMessages(stationLocale);
   await swallowError(
     'Push to station owner',
     documentId,
     sendPushNotification(stationUserId, {
-      title: 'Document KYC expirant bientot',
-      body: `Votre document ${documentType} expire dans ${thresholdDays} jours.`,
+      title: kycMessages.title,
+      body: kycMessages.body(documentType, thresholdDays),
       data: { type: 'kyc_expiry_reminder', document_id: documentId },
     })
   );
@@ -181,6 +185,7 @@ async function notifyStationOwner(
 /**
  * Fan-out: sends a push notification to every active admin.
  * Uses `allSettled` so one failing token does not abort the rest of the fan-out.
+ * Resolves locale per admin from the DB.
  */
 async function notifyAdminsPush(
   admins: ActiveAdmin[],
@@ -189,13 +194,15 @@ async function notifyAdminsPush(
   stationName: string,
   thresholdDays: number
 ): Promise<void> {
-  await fanOut('Push to admin', admins, documentId, (admin) =>
-    sendPushNotification(admin.id, {
-      title: 'KYC document expiring soon',
-      body: `Station "${stationName}" - document ${documentType} expires in ${thresholdDays} days.`,
+  await fanOut('Push to admin', admins, documentId, async (admin) => {
+    const adminLocale = await getUserLocale(admin.id);
+    const kycMessages = getKycMessages(adminLocale);
+    return sendPushNotification(admin.id, {
+      title: kycMessages.adminTitle,
+      body: kycMessages.adminBody(stationName, documentType, thresholdDays),
       data: { type: 'kyc_expiry_reminder_admin', document_id: documentId },
-    })
-  );
+    });
+  });
 }
 
 // ooooo END - notifyAdminsPush ooooo
@@ -214,8 +221,10 @@ async function emailStationOwner(
   documentType: string,
   expiryDate: Date,
   stationName: string,
-  thresholdDays: number
+  thresholdDays: number,
+  stationUserId: string
 ): Promise<void> {
+  const stationLocale = await getUserLocale(stationUserId);
   await swallowError(
     'Email to station owner',
     documentId,
@@ -226,6 +235,7 @@ async function emailStationOwner(
       thresholdDays,
       stationName,
       isAdmin: false,
+      locale: stationLocale,
     })
   );
 }
@@ -238,6 +248,7 @@ async function emailStationOwner(
 /**
  * Fan-out: sends a KYC expiry reminder email to every active admin.
  * Uses `allSettled` so one failing send does not abort the rest of the fan-out.
+ * Resolves locale per admin from the DB.
  */
 async function emailAdmins(
   admins: ActiveAdmin[],
@@ -247,16 +258,18 @@ async function emailAdmins(
   stationName: string,
   thresholdDays: number
 ): Promise<void> {
-  await fanOut('Email to admin', admins, documentId, (admin) =>
-    sendKycExpiryReminderEmail({
+  await fanOut('Email to admin', admins, documentId, async (admin) => {
+    const adminLocale = await getUserLocale(admin.id);
+    return sendKycExpiryReminderEmail({
       toEmail: admin.email,
       documentType,
       expiryDate,
       thresholdDays,
       stationName,
       isAdmin: true,
-    })
-  );
+      locale: adminLocale,
+    });
+  });
 }
 
 // ooooo END - emailAdmins ooooo
@@ -306,7 +319,7 @@ async function sendRemindersForThreshold(
     await Promise.allSettled([
       notifyStationOwner(stationUserId, documentId, documentType, thresholdDays),
       notifyAdminsPush(admins, documentId, documentType, stationName, thresholdDays),
-      emailStationOwner(stationOwnerEmail, documentId, documentType, expiryDate, stationName, thresholdDays),
+      emailStationOwner(stationOwnerEmail, documentId, documentType, expiryDate, stationName, thresholdDays, stationUserId),
       emailAdmins(admins, documentId, documentType, expiryDate, stationName, thresholdDays),
       notifyAdminEvent({
         type: 'kyc_expiry_reminder',

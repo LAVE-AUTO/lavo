@@ -27,6 +27,7 @@ import { notifyEntry } from '@/server/notifications/notification-service';
 import { notifyClientFeed } from '@/server/notifications/client-feed-notifications';
 import { notifyStationFeed } from '@/server/notifications/station-feed-notifications';
 import { sendEscrowReleasedNotificationsForEntry } from '@/server/notifications/escrow-released-notifications';
+import { getUserLocale } from '@/server/notifications/user-locale-service';
 import { findTipByPaymentIntentId, updateTip } from '@/server/tips/tip-repository';
 
 const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
@@ -332,17 +333,20 @@ async function handlePaymentAuthorized(paymentIntentId: string): Promise<void> {
   if (!updated) return;
 
   try {
+    const userLocale = await getUserLocale(entry.user_id);
     await notifyEntry({
       entryId: entry.id,
       userId: entry.user_id,
       stationId: entry.station_id,
       type: 'reservation_confirmed',
+      locale: userLocale,
     });
     await notifyClientFeed({
       userId: entry.user_id,
       entryId: entry.id,
       stationId: entry.station_id,
       kind: 'reservation_confirmed',
+      locale: userLocale,
     });
     // Notify the station only after payment is confirmed — not at creation time,
     // since pending_payment entries may never complete (card declined, timeout).
@@ -355,7 +359,7 @@ async function handlePaymentAuthorized(paymentIntentId: string): Promise<void> {
       stationId: entry.station_id,
       entryId: entry.id,
       kind: 'reservation_new',
-      body: `${clientName} a réservé un créneau (${parseFloat(entry.amount_paid).toFixed(2)} $)`,
+      args: { clientName, amount: parseFloat(entry.amount_paid).toFixed(2) },
     });
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
@@ -393,18 +397,22 @@ async function handlePaymentCancelled(paymentIntentId: string, reason: string): 
 
   if (!cancelled) return;
 
+  const userLocale = await getUserLocale(cancelled.user_id);
+
   try {
     await notifyEntry({
       entryId: cancelled.id,
       userId: cancelled.user_id,
       stationId: cancelled.station_id,
       type: 'entry_cancelled',
+      locale: userLocale,
     });
     await notifyClientFeed({
       userId: cancelled.user_id,
       entryId: cancelled.id,
       stationId: cancelled.station_id,
       kind: 'entry_cancelled',
+      locale: userLocale,
     });
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
@@ -418,7 +426,7 @@ async function handlePaymentCancelled(paymentIntentId: string, reason: string): 
     });
     const emailTo = userRow?.email?.trim();
     if (emailTo) {
-      await sendPaymentFailedEmail({ to: emailTo, reason });
+      await sendPaymentFailedEmail({ to: emailTo, reason, locale: userLocale });
     }
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
@@ -453,18 +461,22 @@ async function handleIntentCancelled(paymentIntentId: string, reason: string): P
 
   if (!cancelled) return;
 
+  const userLocale = await getUserLocale(cancelled.user_id);
+
   try {
     await notifyEntry({
       entryId: cancelled.id,
       userId: cancelled.user_id,
       stationId: cancelled.station_id,
       type: 'entry_cancelled',
+      locale: userLocale,
     });
     await notifyClientFeed({
       userId: cancelled.user_id,
       entryId: cancelled.id,
       stationId: cancelled.station_id,
       kind: 'entry_cancelled',
+      locale: userLocale,
     });
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
@@ -478,7 +490,7 @@ async function handleIntentCancelled(paymentIntentId: string, reason: string): P
     });
     const emailTo = userRow?.email?.trim();
     if (emailTo) {
-      await sendPaymentFailedEmail({ to: emailTo, reason });
+      await sendPaymentFailedEmail({ to: emailTo, reason, locale: userLocale });
     }
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
