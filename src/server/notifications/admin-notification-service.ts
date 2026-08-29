@@ -15,8 +15,6 @@ export type AdminNotificationEventType =
   | 'support_ticket_created'
   | 'support_message_received';
 
-type AdminChannelKey = 'station_lifecycle' | 'kyc_alerts' | 'support_alerts';
-
 type NotifyAdminEventParams = {
   type: AdminNotificationEventType;
   stationId?: string;
